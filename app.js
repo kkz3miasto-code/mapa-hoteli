@@ -258,25 +258,66 @@ $('f_files').addEventListener('change', async e => {
   if (bad) toast(`Nie udało się wczytać ${bad} ${plural(bad, 'zdjęcia', 'zdjęć', 'zdjęć')}.`);
 });
 
-// Search (OpenStreetMap Nominatim)
+// Search (OpenStreetMap Nominatim) — names in Polish, else English (Latin script)
+const NOM = 'https://nominatim.openstreetmap.org';
+const LANG = 'accept-language=pl,en';
+const isLatin = s => !s || !/[^\u0000-\u024F\u1E00-\u1EFF\s\d.,'’()&\-–\/]/.test(s);
+const latinName = (nd, fallback) => {
+  if (!nd) return fallback;
+  for (const k of ['name:pl', 'name:en', 'int_name', 'name:latin', 'name:en-Latn', 'name:fr', 'name:de']) if (nd[k] && isLatin(nd[k])) return nd[k];
+  return fallback;
+};
+const cityOf = a => a.city || a.town || a.village || a.municipality || a.county || a.state || '';
+
+// A city still written in local script: look up its English/Latin name.
+async function latinCity(city, cc) {
+  if (isLatin(city)) return city;
+  try {
+    const r = await fetch(`${NOM}/search?format=jsonv2&namedetails=1&limit=1&${LANG}&city=${encodeURIComponent(city)}${cc ? '&countrycodes=' + cc : ''}`);
+    const [d] = await r.json();
+    const n = latinName(d?.namedetails, '');
+    return n || city;
+  } catch { return city; }
+}
+
+// Official website and TripAdvisor page from Wikidata, when the hotel has an entry there.
+async function wikidataLinks(qid) {
+  if (!/^Q\d+$/.test(qid || '')) return {};
+  try {
+    const r = await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=claims&format=json&origin=*`);
+    const c = (await r.json()).entities?.[qid]?.claims || {};
+    const val = p => c[p]?.[0]?.mainsnak?.datavalue?.value;
+    const ta = val('P3134');
+    return { site: typeof val('P856') === 'string' ? val('P856') : '', ta: typeof ta === 'string' ? `https://www.tripadvisor.com/${ta}` : '' };
+  } catch { return {}; }
+}
+const taSearch = (name, city) => `https://www.tripadvisor.com/Search?q=${encodeURIComponent([name, city].filter(Boolean).join(' '))}`;
+
 async function search() {
   const q = $('q').value.trim(); if (!q) return;
   $('results').innerHTML = '<li class="none">Szukam…</li>';
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=7&accept-language=pl&q=${encodeURIComponent(q)}`);
+    const r = await fetch(`${NOM}/search?format=jsonv2&addressdetails=1&namedetails=1&extratags=1&limit=7&${LANG}&q=${encodeURIComponent(q)}`);
     const data = await r.json();
     if (!data.length) { $('results').innerHTML = '<li class="none">Nic nie znalazłem. Spróbuj dodać miasto, np. „Hilton Kraków”.</li>'; return; }
-    $('results').innerHTML = data.map((d, i) => `<li><button type="button" data-i="${i}"><b>${esc(d.name || d.display_name.split(',')[0])}</b><small>${esc(d.display_name)}</small></button></li>`).join('');
-    $('results').onclick = e => {
+    const title = d => latinName(d.namedetails, d.name || d.display_name.split(',')[0]);
+    $('results').innerHTML = data.map((d, i) => `<li><button type="button" data-i="${i}"><b>${esc(title(d))}</b><small>${esc(d.display_name)}</small></button></li>`).join('');
+    $('results').onclick = async e => {
       const b = e.target.closest('button[data-i]'); if (!b) return;
-      const d = data[+b.dataset.i]; const a = d.address || {};
-      if (!$('f_name').value) $('f_name').value = d.name || d.display_name.split(',')[0];
-      $('f_city').value = a.city || a.town || a.village || a.municipality || a.county || '';
+      const d = data[+b.dataset.i]; const a = d.address || {}; const t = d.extratags || {};
+      const name = title(d);
+      if (!$('f_name').value) $('f_name').value = name;
+      $('f_city').value = cityOf(a);
       $('f_country').value = a.country || '';
-      if (d.extratags?.website && !$('f_site').value) $('f_site').value = d.extratags.website;
       setPlace({ lat: +d.lat, lng: +d.lon, cc: a.country_code });
-      $('results').innerHTML = '';
+      $('results').innerHTML = '<li class="none">Pobieram stronę hotelu i TripAdvisor…</li>';
       map.setView([+d.lat, +d.lon], 14);
+      const [city, wd] = await Promise.all([latinCity(cityOf(a), a.country_code), wikidataLinks(t.wikidata)]);
+      $('f_city').value = city;
+      const site = t.website || t['contact:website'] || t.url || wd.site || '';
+      if (site && !$('f_site').value) $('f_site').value = /^https?:/i.test(site) ? site : 'https://' + site;
+      if (!$('f_ta').value) $('f_ta').value = wd.ta || taSearch(name, city);
+      $('results').innerHTML = '';
     };
   } catch {
     $('results').innerHTML = '<li class="none">Brak połączenia z wyszukiwarką. Możesz przytrzymać palec na mapie, by wskazać miejsce.</li>';
@@ -287,9 +328,9 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefa
 
 async function reverseGeocode(lat, lng) {
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=pl&lat=${lat}&lon=${lng}`);
+    const r = await fetch(`${NOM}/reverse?format=jsonv2&${LANG}&lat=${lat}&lon=${lng}`);
     const d = await r.json(); const a = d.address || {};
-    if (!$('f_city').value) $('f_city').value = a.city || a.town || a.village || a.municipality || '';
+    if (!$('f_city').value) $('f_city').value = await latinCity(cityOf(a), a.country_code);
     if (!$('f_country').value) $('f_country').value = a.country || '';
     if (a.country_code && editing) { editing.cc = a.country_code; }
     if (a.tourism === undefined && d.name && !$('f_name').value && d.category === 'tourism') $('f_name').value = d.name;
