@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mapa hoteli</title>
+<meta name="description" content="Mapa hoteli z podróży: pinezki, linki, zdjęcia i statystyki.">
+<meta name="theme-color" content="#c8402a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <h1>Mapa hoteli</h1>
+  <div id="stats" aria-live="polite"></div>
+  <button id="menuBtn" class="icon" aria-label="Menu">⋮</button>
+</header>
+
+<main>
+  <div id="map" aria-label="Mapa świata z hotelami"></div>
+  <div id="empty" hidden>
+    <p><b>Twoja mapa jest jeszcze pusta.</b><br>Dotknij „Dodaj hotel”, wpisz nazwę i gotowe.</p>
+  </div>
+</main>
+
+<nav id="bar">
+  <button id="listBtn">Lista</button>
+  <button id="addBtn" class="primary">＋ Dodaj hotel</button>
+</nav>
+
+<!-- Menu -->
+<div id="menu" class="sheet" hidden role="dialog" aria-label="Menu">
+  <div class="sheetHead"><h2>Menu</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
+  <button class="row" id="shareBtn">Udostępnij moją listę (plik)</button>
+  <button class="row" id="importBtn">Wczytaj listę od kogoś</button>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+  <button class="row" id="installBtn" hidden>Zainstaluj na telefonie</button>
+  <button class="row" id="demoBtn">Dodaj przykładowe hotele</button>
+  <p class="hint" id="installHint">Na Androidzie: menu Chrome ⋮ → „Dodaj do ekranu głównego” / „Zainstaluj aplikację”. Dane są zapisane na tym urządzeniu.</p>
+</div>
+
+<!-- List -->
+<div id="list" class="sheet tall" hidden role="dialog" aria-label="Lista hoteli">
+  <div class="sheetHead"><h2>Moje hotele</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
+  <input id="filter" type="search" placeholder="Szukaj hotelu, miasta, kraju…">
+  <div id="countries" class="chips"></div>
+  <ul id="hotelList"></ul>
+</div>
+
+<!-- Card -->
+<div id="card" class="sheet" hidden role="dialog" aria-label="Hotel"></div>
+
+<!-- Form -->
+<div id="form" class="sheet tall" hidden role="dialog" aria-label="Hotel">
+  <div class="sheetHead"><h2 id="formTitle">Dodaj hotel</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
+  <form id="hotelForm" autocomplete="off">
+    <label class="search">Znajdź hotel
+      <div class="searchRow"><input id="q" type="search" placeholder="np. Hotel Bristol Warszawa"><button type="button" id="qBtn">Szukaj</button></div>
+    </label>
+    <ul id="results"></ul>
+    <p class="hint" id="pickHint">Nie ma na liście? Zamknij okno i przytrzymaj palec na mapie w miejscu hotelu.</p>
+    <div id="placeInfo" class="placeInfo"></div>
+    <label>Nazwa hotelu<input id="f_name" required></label>
+    <div class="two">
+      <label>Miasto<input id="f_city"></label>
+      <label>Kraj<input id="f_country"></label>
+    </div>
+    <div class="two">
+      <label>Przyjazd<input id="f_from" type="date"></label>
+      <label>Wyjazd<input id="f_to" type="date"></label>
+    </div>
+    <label>Ocena
+      <div id="f_rating" class="stars" role="radiogroup"></div>
+    </label>
+    <label>Strona hotelu<input id="f_site" type="url" placeholder="https://…"></label>
+    <label>TripAdvisor / Booking<input id="f_ta" type="url" placeholder="https://…"></label>
+    <label>Notatka<textarea id="f_note" rows="3" placeholder="Z kim, co było super, co nie…"></textarea></label>
+    <div class="photosEdit">
+      <span>Zdjęcia</span>
+      <div id="f_photos" class="thumbs"></div>
+      <label class="btn">＋ Dodaj zdjęcia z galerii<input id="f_files" type="file" accept="image/*" multiple hidden></label>
+    </div>
+    <div class="actions">
+      <button type="button" id="cancelBtn">Anuluj</button>
+      <button type="submit" class="primary" id="saveBtn">Zapisz</button>
+    </div>
+  </form>
+</div>
+
+<!-- Photo viewer -->
+<div id="viewer" hidden><img alt=""><button class="icon close" aria-label="Zamknij">✕</button></div>
+
+<div id="toast" role="status" hidden></div>
+<div id="dialog" hidden role="alertdialog"><div class="box"><p id="dialogText"></p><div class="actions"><button id="dialogNo">Anuluj</button><button id="dialogYes" class="danger">Usuń</button></div></div></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet.markercluster.js"></script>
+<script src="db.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
