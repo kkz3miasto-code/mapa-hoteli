@@ -1,5 +1,5 @@
 // App shell cached for offline use; map tiles cached as you browse.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css',
   'icons/icon-192.png', 'icons/icon-512.png'];

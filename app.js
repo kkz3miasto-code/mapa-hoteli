@@ -122,7 +122,8 @@ async function showCard(id) {
     <div class="links">
       ${site ? `<a class="btn" href="${esc(site)}" target="_blank" rel="noopener">Strona hotelu</a>` : ''}
       ${ta ? `<a class="btn" href="${esc(ta)}" target="_blank" rel="noopener">TripAdvisor / opinie</a>` : ''}
-      ${!ta ? `<a class="btn ghost" href="https://www.tripadvisor.com/Search?q=${encodeURIComponent(h.name + ' ' + (h.city || ''))}" target="_blank" rel="noopener">Szukaj w TripAdvisor</a>` : ''}
+      ${!site ? `<a class="btn" href="${esc(siteSearch(h.name, h.city))}" target="_blank" rel="noopener">Strona hotelu</a>` : ''}
+      ${!ta ? `<a class="btn" href="${esc(taSearch(h.name, h.city))}" target="_blank" rel="noopener">TripAdvisor / opinie</a>` : ''}
     </div>
     <div class="actions">
       <button id="delBtn" class="danger ghost">Usuń</button>
@@ -291,7 +292,11 @@ async function wikidataLinks(qid) {
     return { site: typeof val('P856') === 'string' ? val('P856') : '', ta: typeof ta === 'string' ? `https://www.tripadvisor.com/${ta}` : '' };
   } catch { return {}; }
 }
-const taSearch = (name, city) => `https://www.tripadvisor.com/Search?q=${encodeURIComponent([name, city].filter(Boolean).join(' '))}`;
+// DuckDuckGo "!ducky" opens the first search result directly, i.e. the hotel's own page.
+const ducky = q => `https://duckduckgo.com/?q=${encodeURIComponent('!ducky ' + q)}`;
+const taSearch = (name, city) => ducky(['site:tripadvisor.com', name, city].filter(Boolean).join(' '));
+const siteSearch = (name, city) => ducky([name, city, 'hotel -site:booking.com -site:tripadvisor.com -site:hotels.com -site:expedia.com'].filter(Boolean).join(' '));
+const cityStrict = a => a.city || a.town || a.village || a.hamlet || '';
 
 // Photon (komoot) finds places by partial/fuzzy names much better than Nominatim; both use OpenStreetMap data.
 async function photonSearch(q) {
@@ -365,11 +370,11 @@ async function search() {
     const name = latinName(det?.namedetails, d.name);
     if ($('f_name').value === d.name) $('f_name').value = name;
     if (a.country) $('f_country').value = a.country;
-    const [city, wd] = await Promise.all([latinCity(cityOf(a) || d.city, a.country_code || d.cc), wikidataLinks(t.wikidata || d.qid)]);
+    const [city, wd] = await Promise.all([latinCity(cityStrict(a) || d.city || cityOf(a), a.country_code || d.cc), wikidataLinks(t.wikidata || d.qid)]);
     if (!d.osm && !$('f_city').value) reverseGeocode(d.lat, d.lon);
     $('f_city').value = city;
     const site = t.website || t['contact:website'] || t.url || wd.site || '';
-    if (site && !$('f_site').value) $('f_site').value = /^https?:/i.test(site) ? site : 'https://' + site;
+    if (!$('f_site').value) $('f_site').value = site ? (/^https?:/i.test(site) ? site : 'https://' + site) : siteSearch(name, city);
     if (!$('f_ta').value) $('f_ta').value = wd.ta || taSearch(name, city);
     $('results').innerHTML = '';
   };
