@@ -317,6 +317,20 @@ async function nominatimSearch(q) {
     cc: d.address?.country_code || '', city: cityOf(d.address || {}), country: d.address?.country || '', label: d.display_name
   }));
 }
+// Last resort: hotels that have a Wikidata entry (coordinates included).
+async function wikidataSearch(q) {
+  const r = await fetch(`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=pl&uselang=pl&type=item&limit=7&format=json&origin=*`);
+  const hits = (await r.json()).search || [];
+  if (!hits.length) return [];
+  const ids = hits.map(h => h.id).join('|');
+  const e = (await (await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids}&props=claims|labels&languages=pl|en&format=json&origin=*`)).json()).entities || {};
+  return hits.map(h => {
+    const c = e[h.id]?.claims || {};
+    const co = c.P625?.[0]?.mainsnak?.datavalue?.value;
+    if (!co) return null;
+    return { name: e[h.id]?.labels?.pl?.value || e[h.id]?.labels?.en?.value || h.label, lat: co.latitude, lon: co.longitude, osm: '', qid: h.id, cc: '', city: '', country: '', label: h.description || 'Wikidata' };
+  }).filter(Boolean);
+}
 // Details for one OSM object: Polish/English names, website, Wikidata id.
 async function osmDetails(osm) {
   if (!/^[NWR]\d+$/.test(osm)) return null;
@@ -331,8 +345,12 @@ async function search() {
   $('results').innerHTML = '<li class="none">Szukam…</li>';
   let data = [];
   try { data = await photonSearch(q); } catch { /* fall back below */ }
-  if (!data.length) { try { data = await nominatimSearch(q); } catch { $('results').innerHTML = '<li class="none">Brak połączenia z wyszukiwarką. Możesz przytrzymać palec na mapie, by wskazać miejsce.</li>'; return; } }
-  if (!data.length) { $('results').innerHTML = '<li class="none">Nic nie znalazłem. Spróbuj dodać miasto, np. „Hilton Kraków”, albo przytrzymaj palec na mapie w miejscu hotelu.</li>'; return; }
+  if (!data.length) { try { data = await nominatimSearch(q); } catch { /* next source */ } }
+  if (!data.length) { try { data = await wikidataSearch(q); } catch { /* none */ } }
+  if (!data.length) {
+    $('results').innerHTML = `<li class="none">Nie znalazłem w bazach map. Sprawdź adres w <a href="https://www.google.com/maps/search/${encodeURIComponent(q)}" target="_blank" rel="noopener">Google Maps</a> lub <a href="https://www.booking.com/searchresults.html?ss=${encodeURIComponent(q)}" target="_blank" rel="noopener">Booking</a>, potem wróć, zamknij to okno i przytrzymaj palec na mapie w miejscu hotelu.</li>`;
+    return;
+  }
   $('results').innerHTML = data.map((d, i) => `<li><button type="button" data-i="${i}"><b>${esc(d.name)}</b><small>${esc(d.label)}</small></button></li>`).join('');
   $('results').onclick = async e => {
     const b = e.target.closest('button[data-i]'); if (!b) return;
@@ -347,7 +365,8 @@ async function search() {
     const name = latinName(det?.namedetails, d.name);
     if ($('f_name').value === d.name) $('f_name').value = name;
     if (a.country) $('f_country').value = a.country;
-    const [city, wd] = await Promise.all([latinCity(cityOf(a) || d.city, a.country_code || d.cc), wikidataLinks(t.wikidata)]);
+    const [city, wd] = await Promise.all([latinCity(cityOf(a) || d.city, a.country_code || d.cc), wikidataLinks(t.wikidata || d.qid)]);
+    if (!d.osm && !$('f_city').value) reverseGeocode(d.lat, d.lon);
     $('f_city').value = city;
     const site = t.website || t['contact:website'] || t.url || wd.site || '';
     if (site && !$('f_site').value) $('f_site').value = /^https?:/i.test(site) ? site : 'https://' + site;
