@@ -293,35 +293,67 @@ async function wikidataLinks(qid) {
 }
 const taSearch = (name, city) => `https://www.tripadvisor.com/Search?q=${encodeURIComponent([name, city].filter(Boolean).join(' '))}`;
 
+// Photon (komoot) finds places by partial/fuzzy names much better than Nominatim; both use OpenStreetMap data.
+async function photonSearch(q) {
+  const c = map.getCenter();
+  const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lang=en&lat=${c.lat.toFixed(3)}&lon=${c.lng.toFixed(3)}&location_bias_scale=0.1`);
+  const j = await r.json();
+  const rank = f => f.properties.osm_key === 'tourism' ? 0 : f.properties.osm_key === 'amenity' ? 1 : 2;
+  return (j.features || []).filter(f => f.properties?.name).sort((a, b) => rank(a) - rank(b)).slice(0, 7).map(f => {
+    const p = f.properties;
+    return {
+      name: p.name, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+      osm: p.osm_type && p.osm_id ? p.osm_type + p.osm_id : '',
+      cc: (p.countrycode || '').toLowerCase(), city: p.city || p.town || p.village || p.county || '', country: p.country || '',
+      label: [p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.city, p.state, p.country].filter(Boolean).join(', ')
+    };
+  });
+}
+async function nominatimSearch(q) {
+  const r = await fetch(`${NOM}/search?format=jsonv2&addressdetails=1&limit=7&${LANG}&q=${encodeURIComponent(q)}`);
+  return (await r.json()).map(d => ({
+    name: d.name || d.display_name.split(',')[0], lat: +d.lat, lon: +d.lon,
+    osm: d.osm_type && d.osm_id ? d.osm_type[0].toUpperCase() + d.osm_id : '',
+    cc: d.address?.country_code || '', city: cityOf(d.address || {}), country: d.address?.country || '', label: d.display_name
+  }));
+}
+// Details for one OSM object: Polish/English names, website, Wikidata id.
+async function osmDetails(osm) {
+  if (!/^[NWR]\d+$/.test(osm)) return null;
+  try {
+    const r = await fetch(`${NOM}/lookup?format=jsonv2&addressdetails=1&namedetails=1&extratags=1&${LANG}&osm_ids=${osm}`);
+    return (await r.json())[0] || null;
+  } catch { return null; }
+}
+
 async function search() {
   const q = $('q').value.trim(); if (!q) return;
   $('results').innerHTML = '<li class="none">Szukam…</li>';
-  try {
-    const r = await fetch(`${NOM}/search?format=jsonv2&addressdetails=1&namedetails=1&extratags=1&limit=7&${LANG}&q=${encodeURIComponent(q)}`);
-    const data = await r.json();
-    if (!data.length) { $('results').innerHTML = '<li class="none">Nic nie znalazłem. Spróbuj dodać miasto, np. „Hilton Kraków”.</li>'; return; }
-    const title = d => latinName(d.namedetails, d.name || d.display_name.split(',')[0]);
-    $('results').innerHTML = data.map((d, i) => `<li><button type="button" data-i="${i}"><b>${esc(title(d))}</b><small>${esc(d.display_name)}</small></button></li>`).join('');
-    $('results').onclick = async e => {
-      const b = e.target.closest('button[data-i]'); if (!b) return;
-      const d = data[+b.dataset.i]; const a = d.address || {}; const t = d.extratags || {};
-      const name = title(d);
-      if (!$('f_name').value) $('f_name').value = name;
-      $('f_city').value = cityOf(a);
-      $('f_country').value = a.country || '';
-      setPlace({ lat: +d.lat, lng: +d.lon, cc: a.country_code });
-      $('results').innerHTML = '<li class="none">Pobieram stronę hotelu i TripAdvisor…</li>';
-      map.setView([+d.lat, +d.lon], 14);
-      const [city, wd] = await Promise.all([latinCity(cityOf(a), a.country_code), wikidataLinks(t.wikidata)]);
-      $('f_city').value = city;
-      const site = t.website || t['contact:website'] || t.url || wd.site || '';
-      if (site && !$('f_site').value) $('f_site').value = /^https?:/i.test(site) ? site : 'https://' + site;
-      if (!$('f_ta').value) $('f_ta').value = wd.ta || taSearch(name, city);
-      $('results').innerHTML = '';
-    };
-  } catch {
-    $('results').innerHTML = '<li class="none">Brak połączenia z wyszukiwarką. Możesz przytrzymać palec na mapie, by wskazać miejsce.</li>';
-  }
+  let data = [];
+  try { data = await photonSearch(q); } catch { /* fall back below */ }
+  if (!data.length) { try { data = await nominatimSearch(q); } catch { $('results').innerHTML = '<li class="none">Brak połączenia z wyszukiwarką. Możesz przytrzymać palec na mapie, by wskazać miejsce.</li>'; return; } }
+  if (!data.length) { $('results').innerHTML = '<li class="none">Nic nie znalazłem. Spróbuj dodać miasto, np. „Hilton Kraków”, albo przytrzymaj palec na mapie w miejscu hotelu.</li>'; return; }
+  $('results').innerHTML = data.map((d, i) => `<li><button type="button" data-i="${i}"><b>${esc(d.name)}</b><small>${esc(d.label)}</small></button></li>`).join('');
+  $('results').onclick = async e => {
+    const b = e.target.closest('button[data-i]'); if (!b) return;
+    const d = data[+b.dataset.i];
+    if (!$('f_name').value) $('f_name').value = d.name;
+    $('f_city').value = d.city; $('f_country').value = d.country;
+    setPlace({ lat: d.lat, lng: d.lon, cc: d.cc });
+    map.setView([d.lat, d.lon], 14);
+    $('results').innerHTML = '<li class="none">Pobieram stronę hotelu i TripAdvisor…</li>';
+    const det = await osmDetails(d.osm);
+    const a = det?.address || {}, t = det?.extratags || {};
+    const name = latinName(det?.namedetails, d.name);
+    if ($('f_name').value === d.name) $('f_name').value = name;
+    if (a.country) $('f_country').value = a.country;
+    const [city, wd] = await Promise.all([latinCity(cityOf(a) || d.city, a.country_code || d.cc), wikidataLinks(t.wikidata)]);
+    $('f_city').value = city;
+    const site = t.website || t['contact:website'] || t.url || wd.site || '';
+    if (site && !$('f_site').value) $('f_site').value = /^https?:/i.test(site) ? site : 'https://' + site;
+    if (!$('f_ta').value) $('f_ta').value = wd.ta || taSearch(name, city);
+    $('results').innerHTML = '';
+  };
 }
 $('qBtn').onclick = search;
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
