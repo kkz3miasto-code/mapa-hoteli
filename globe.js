@@ -11,8 +11,8 @@ function createGlobe(cv, on) {
   const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
   const bounce = t => { const n = 7.5625, d = 2.75; return t < 1 / d ? n * t * t : t < 2 / d ? n * (t -= 1.5 / d) * t + .75 : t < 2.5 / d ? n * (t -= 2.25 / d) * t + .9375 : n * (t -= 2.625 / d) * t + .984375; };
   const clampLat = v => Math.max(-85, Math.min(85, v));
-  function tween(ms, f, done) {
-    let t0, stop = false; if (calm) ms = 1;
+  function tween(ms, f, done, always) {
+    let t0, stop = false; if (calm && !always) ms = 1;
     const s = t => { if (stop) return; t0 ??= t; const p = Math.min(1, (t - t0) / ms); f(p); if (p < 1) requestAnimationFrame(s); else done?.(); };
     requestAnimationFrame(s); return () => { stop = true; };
   }
@@ -74,11 +74,11 @@ function createGlobe(cv, on) {
     }
   }
 
-  function fly(q, { ms = 1100, zoom: z = 2.6, step, done } = {}) {
+  function fly(q, { ms = 1100, zoom: z = 2.6, step, done, always } = {}) {
     stopFly?.(); vel = [0, 0];
     const a = [-rot[0], -rot[1]], b = [q.lng, q.lat], d = d3.geoDistance(a, b), f = d < 1e-6 ? () => b : d3.geoInterpolate(a, b), z0 = zoom, dip = Math.min(1.3, d * .9);
     moving = true;
-    stopFly = tween(ms, t => { const e = ease(t), c = f(e); rot = [-c[0], -clampLat(c[1])]; zoom = Math.max(.95, z0 + (z - z0) * e - dip * Math.sin(Math.PI * e)); step?.(e); paint(); }, () => { settle(); done?.(); });
+    stopFly = tween(ms, t => { const e = ease(t), c = f(e); rot = [-c[0], -clampLat(c[1])]; zoom = Math.max(.95, z0 + (z - z0) * e - dip * Math.sin(Math.PI * e)); step?.(e); paint(); }, () => { settle(); done?.(); }, always);
   }
   function halt() { const was = playing; playing = false; playId++; trip = null; trail = []; drop = null; stopFly?.(); vel = [0, 0]; if (was) on.play?.(false); paint(); }
   let playing = false;
@@ -117,7 +117,15 @@ function createGlobe(cv, on) {
 
   const api = {
     setPins(list, countryIds) { pins = list; ids = countryIds; if (sel && !list.some(p => p.key === sel)) sel = null; paint(); },
-    select(key, o = {}) { const q = pins.find(p => p.key === key); if (!q) return; halt(); sel = key; fly(q, { ...o, zoom: o.zoom || Math.max(2.6, Math.min(zoom, 6)) }); },
+    // Przejście do hotelu. Z poprzednio wybranego leci samolot.
+    select(key, o = {}) {
+      const q = pins.find(p => p.key === key), p = pins.find(p => p.key === sel); if (!q) return;
+      halt(); sel = key; const z = o.zoom || Math.max(2.6, Math.min(zoom, 6));
+      const a = p && [p.lng, p.lat], b = [q.lng, q.lat], d = p && p !== q ? d3.geoDistance(a, b) : 0;
+      if (d < 1e-4) return fly(q, { ...o, zoom: z });
+      trip = { a, b, t: 0 };
+      fly(q, { ms: 1100 + d * 800, zoom: d < .02 ? Math.max(z, 5) : z, step: t => { trip = { a, b, t }; }, done: () => { trip = null; paint(); } });
+    },
     dropPin(key, done) { const q = pins.find(p => p.key === key); if (!q) return done?.(); halt(); sel = key; drop = { key, t: 0 }; const id = playId; fly(q, { ms: 1400, zoom: 2.4, done: () => tween(650, t => { if (id !== playId) return; drop = { key, t: bounce(t) }; paint(); }, () => { if (id === playId) { drop = null; paint(); } done?.(); }) }); },
     home(ms = 1500) { halt(); fly(HOME, { ms, zoom: HOME.zoom }); },
     halt,
@@ -128,9 +136,9 @@ function createGlobe(cv, on) {
         if (id !== playId) return;
         if (i >= stops.length) { playing = false; trip = null; on.play?.(false); fly(HOME, { ms: 1600, zoom: 1 }); return; }
         const q = stops[i], p = stops[i - 1], arrive = () => { if (id !== playId) return; sel = q.key; if (p) trail.push([[p.lng, p.lat], [q.lng, q.lat]]); trip = null; onStop(q); paint(); setTimeout(() => next(i + 1), 750); };
-        if (!p) return fly(q, { ms: 900, zoom: 1.7, done: arrive });
+        if (!p) return fly(q, { ms: 900, zoom: 1.7, done: arrive, always: true });
         const a = [p.lng, p.lat], b = [q.lng, q.lat], d = d3.geoDistance(a, b);
-        fly(q, { ms: 1000 + d * 900, zoom: d < .02 ? 5 : d < .12 ? 3 : 1.7, step: d < 1e-4 ? null : t => { trip = { a, b, t }; }, done: arrive });
+        fly(q, { ms: 1000 + d * 900, zoom: d < .02 ? 5 : d < .12 ? 3 : 1.7, step: d < 1e-4 ? null : t => { trip = { a, b, t }; }, done: arrive, always: true });
       };
       next(0);
     },

@@ -1,6 +1,6 @@
 // App shell cached for offline use; map tiles cached as you browse.
-const VERSION = 'v6';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'search.js', 'cloud.js', 'scenes.js', 'globe.js', 'firebase-config.js',
+const VERSION = 'v7';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'search.js', 'cloud.js', 'scenes.js', 'globe.js', 'photos.js', 'firebase-config.js',
   'vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-firestore-compat.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css',
   'vendor/d3-array.min.js', 'vendor/d3-geo.min.js', 'vendor/topojson-client.min.js', 'vendor/iso-numeric.js',
