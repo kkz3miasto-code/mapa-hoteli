@@ -1,7 +1,8 @@
 # Mapa hoteli
 
-Aplikacja w przeglądarce (PWA) do zaznaczania na mapie świata hoteli z podróży.
-Działa na Androidzie po "Dodaj do ekranu głównego". Dane zostają na urządzeniu;
-listą ze zdjęciami można się dzielić plikiem (Menu → Udostępnij / Wczytaj).
+Rodzinna aplikacja (PWA) z hotelami z podróży: obracany globus, po przybliżeniu mapa ulic.
+Logowanie Google i wspólna baza Firebase; dane widzą tylko osoby z listy rodziny.
 
-Mapa: OpenStreetMap + Leaflet. Wyszukiwanie: Nominatim.
+- `globe.js` rysuje globus (d3-geo, granice z world-atlas), `scenes.js` rysunki na kartach bez zdjęć.
+- Mapa ulic: OpenStreetMap + Leaflet. Wyszukiwanie: Photon, Nominatim, Wikidata.
+- Czcionka: Baloo 2 (SIL OFL 1.1).

@@ -72,7 +72,7 @@ async function photoData(id) {
 }
 
 // ---------- map ----------
-const map = L.map('map', { worldCopyJump: true, zoomControl: false, minZoom: 2 }).setView([30, 10], 2);
+const map = L.map('map', { worldCopyJump: true, zoomControl: false, minZoom: 3 }).setView([46, 14], 5);
 L.control.zoom({ position: 'topright' }).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
@@ -91,7 +91,7 @@ map.addLayer(cluster);
 
 // Colour fill for a pin: one colour, or equal slices for several people.
 function ring(cols) {
-  if (!cols.length) return '#c8402a';
+  if (!cols.length) return '#1f3fae';
   if (cols.length === 1) return cols[0];
   const step = 100 / cols.length;
   return `conic-gradient(${cols.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(',')})`;
@@ -99,6 +99,75 @@ function ring(cols) {
 function pinIcon(p, cols) {
   return L.divIcon({ className: 'pin', html: `<span style="background:${ring(cols)}"><i>${flag(p.cc)}</i></span>`, iconSize: [36, 44], iconAnchor: [18, 42] });
 }
+
+// ---------- globe and street map: one at a time ----------
+let mode = 'globe';
+const globe = createGlobe($('globe'), {
+  pick: key => scrollToCard(key),
+  deep: v => openStreets(v.lat, v.lng, Math.max(5, Math.round(v.z))),
+  hold: p => { if (!me) return; openStreets(p.lat, p.lng, 7); toast('Przybliż mapę i przytrzymaj palec dokładnie w miejscu hotelu.', 4500); },
+  play: on => { $('playBtn').textContent = on ? 'Zatrzymaj' : 'Podróże'; if (!on) $('year').hidden = true; },
+  loaded: () => render(),
+  fail: () => { openStreets(46, 14, 4); toast('Globus nie wczytał się. Pokazuję zwykłą mapę.'); }
+});
+function setMode(m) {
+  if (mode === m) return;
+  mode = m; document.body.dataset.mode = m; globe.setActive(m === 'globe');
+  if (m === 'street') map.invalidateSize({ animate: false });
+}
+function openStreets(lat, lng, z) { setMode('street'); map.setView([lat, lng], z, { animate: false }); }
+function openGlobe() {
+  if (mode === 'globe') return;
+  const c = map.getCenter().wrap(); setMode('globe');
+  globe.setView({ lat: c.lat, lng: c.lng, z: Math.min(4, map.getZoom()) });
+}
+map.on('zoomend', () => { if (mode === 'street' && map.getZoom() <= 3) openGlobe(); });
+$('globeBtn').onclick = () => { openGlobe(); };
+
+// ---------- cards under the globe ----------
+let autoScroll = false, scrollT = 0, cardsHtml = '';
+const firstDate = p => p.vs.map(v => v.from).filter(Boolean).sort()[0] || '';
+const photoSeen = new IntersectionObserver(es => es.forEach(async e => {
+  if (!e.isIntersecting) return; const el = e.target; photoSeen.unobserve(el);
+  const d = await photoData(el.dataset.ph); if (!d || !el.isConnected) return;
+  const img = new Image(); img.alt = ''; img.src = d; el.replaceChildren(img);
+}), { root: $('cards'), rootMargin: '0px 300px' });
+function renderCards(list) {
+  const rows = [...list].sort((a, b) => (firstDate(a) || '9999').localeCompare(firstDate(b) || '9999') || a.name.localeCompare(b.name, 'pl'));
+  const html = rows.map(p => {
+    const ph = p.vs.flatMap(v => v.photos || [])[0];
+    return `<button data-k="${esc(p.key)}"><span class="pic"${ph ? ` data-ph="${esc(ph)}"` : ''}>${Scenes(p)}</span><span class="t"><b>${esc(p.name)}</b><span class="pl">${esc([p.city, p.country].filter(Boolean).join(', '))}</span><span class="dots">${[...new Set(p.vs.map(v => v.email))].map(e => `<i style="background:${memberColor(e)}"></i>`).join('')}<small>${esc(firstDate(p).slice(0, 4))}</small></span></span></button>`;
+  }).join('');
+  if (html === cardsHtml) return;
+  const left = $('cards').scrollLeft; cardsHtml = html; autoScroll = true; $('cards').innerHTML = html; $('cards').scrollLeft = left;
+  $('cards').querySelectorAll('[data-ph]').forEach(el => photoSeen.observe(el));
+  clearTimeout(scrollT); scrollT = setTimeout(() => { autoScroll = false; }, 300);
+}
+const cardFor = key => [...$('cards').children].find(c => c.dataset.k === key);
+function scrollToCard(key) {
+  const box = $('cards'), c = cardFor(key); if (!c) return;
+  autoScroll = true; box.scrollTo({ left: c.offsetLeft - (box.clientWidth - c.offsetWidth) / 2, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  clearTimeout(scrollT); scrollT = setTimeout(() => { autoScroll = false; }, 900);
+}
+let settleT = 0;
+$('cards').addEventListener('scroll', () => {
+  if (autoScroll) return; clearTimeout(settleT);
+  settleT = setTimeout(() => {
+    if (autoScroll) return; const box = $('cards'), mid = box.scrollLeft + box.clientWidth / 2, off = c => Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
+    const c = [...box.children].sort((a, b) => off(a) - off(b))[0]; if (c) globe.select(c.dataset.k);
+  }, 120);
+}, { passive: true });
+$('cards').addEventListener('click', e => { const c = e.target.closest('button[data-k]'); if (c) { scrollToCard(c.dataset.k); showCard(c.dataset.k); } });
+
+// Every dated stay in order; the plane flies from one to the next.
+$('playBtn').onclick = () => {
+  if (globe.playing) { globe.halt(); return; }
+  const stops = visiblePlaces().flatMap(p => p.vs.filter(v => v.from).map(v => ({ key: p.key, lat: p.lat, lng: p.lng, from: v.from })))
+    .sort((a, b) => a.from.localeCompare(b.from)).filter((s, i, l) => !i || l[i - 1].key !== s.key);
+  if (stops.length < 2) { toast('Dodaj daty przyjazdu w co najmniej dwóch hotelach, a samolot pokaże trasę.', 4500); return; }
+  closeSheets(); openGlobe();
+  globe.play(stops, s => { $('year').textContent = s.from.slice(0, 4); $('year').hidden = false; scrollToCard(s.key); });
+};
 
 let draftMarker = null;
 map.on('contextmenu', e => { // long press on phones, right click on desktop
@@ -121,6 +190,9 @@ function render() {
     m.on('click', () => showCard(p.key));
     cluster.addLayer(m);
   });
+  const num = p => window.ISO_NUM[(p.cc || '').toLowerCase()] || globe.countryAt(p.lng, p.lat);
+  globe.setPins(list.map(p => ({ key: p.key, lat: p.lat, lng: p.lng, colors: [...new Set(p.vs.map(v => memberColor(v.email)))] })), new Set(list.map(num)));
+  renderCards(list);
   const countries = new Set(list.map(p => (p.cc || p.country || '').toLowerCase()).filter(Boolean));
   const cities = new Set(list.map(p => (p.city || '').toLowerCase()).filter(Boolean));
   const n = list.reduce((a, p) => a + p.vs.reduce((b, v) => b + nights(v), 0), 0);
@@ -158,7 +230,7 @@ function fitOnce() {
   const pts = visiblePlaces().map(p => [p.lat, p.lng]);
   if (!pts.length) return;
   fitted = true;
-  if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 6 }); else map.setView(pts[0], 6);
+  if (pts.length === 1) globe.select(visiblePlaces()[0].key, { zoom: 1.6 }); else globe.home();
 }
 
 // ---------- card ----------
@@ -171,10 +243,12 @@ async function showCard(key, quiet) {
   c.dataset.key = key;
   c.innerHTML = `
     <div class="sheetHead"><h2>${esc(p.name)}</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
+    ${vs.some(v => (v.photos || []).length) ? '' : `<div class="hero">${Scenes(p)}</div>`}
     <p class="where">${flag(p.cc)} ${esc([p.city, p.country].filter(Boolean).join(', '))}</p>
     <div class="links">
       <a class="btn" href="${esc(site || S.siteSearch(p.name, p.city))}" target="_blank" rel="noopener">Strona hotelu</a>
       <a class="btn" href="${esc(ta || S.taSearch(p.name, p.city))}" target="_blank" rel="noopener">TripAdvisor / opinie</a>
+      ${typeof p.lat === 'number' ? '<button id="streetBtn">Mapa ulic</button>' : ''}
     </div>
     <div class="stays">${vs.map(v => {
       const n = nights(v);
@@ -191,7 +265,12 @@ async function showCard(key, quiet) {
       ${mine ? '<button id="delBtn" class="danger ghost">Usuń mój pobyt</button><button id="editBtn" class="primary">Edytuj</button>'
              : '<button id="editBtn">Edytuj hotel</button><button id="joinBtn" class="primary">Też tu byłem/am</button>'}
     </div>`;
-  if (!quiet) { openSheet('card'); map.setView([p.lat, p.lng], Math.max(map.getZoom(), 12), { animate: true }); }
+  if (!quiet) {
+    openSheet('card');
+    if (mode === 'street') map.setView([p.lat, p.lng], Math.max(map.getZoom(), 12), { animate: true });
+    else { globe.select(key); scrollToCard(key); }
+  }
+  if ($('streetBtn')) $('streetBtn').onclick = () => { closeSheets(); openStreets(p.lat, p.lng, 15); };
   $('editBtn').onclick = () => startForm(key);
   if ($('joinBtn')) $('joinBtn').onclick = () => startForm(key);
   if ($('delBtn')) $('delBtn').onclick = async () => {
@@ -302,6 +381,7 @@ function startForm(key, at) {
   setRating(mine?.rating || 0);
   formPhotos = (mine?.photos || []).map(id => ({ id })); removedPhotos = [];
   renderFormPhotos();
+  globe.halt();
   if (at) setPlace(at);
   else if (typeof fPlace.lat === 'number') setPlace(fPlace);
   openSheet('form');
@@ -357,7 +437,7 @@ async function search() {
   const q = $('q').value.trim(); if (!q) return;
   $('results').innerHTML = '<li class="none">Szukam…</li>';
   let data = [];
-  try { data = await S.photonSearch(q, map.getCenter()); } catch { /* next source */ }
+  try { data = await S.photonSearch(q, mode === 'street' ? map.getCenter() : globe.view()); } catch { /* next source */ }
   if (!data.length) { try { data = await S.nominatimSearch(q); } catch { /* next source */ } }
   if (!data.length) { try { data = await S.wikidataSearch(q); } catch { /* none */ } }
   if (!data.length) {
@@ -371,7 +451,7 @@ async function search() {
     if (!$('f_name').value) $('f_name').value = d.name;
     $('f_city').value = d.city; $('f_country').value = d.country;
     setPlace({ lat: d.lat, lng: d.lon, cc: d.cc, osm: d.osm || '' });
-    map.setView([d.lat, d.lon], 14);
+    openStreets(d.lat, d.lon, 14);
     $('results').innerHTML = '<li class="none">Pobieram stronę hotelu i TripAdvisor…</li>';
     const det = await S.osmDetails(d.osm);
     const a = det?.address || {}, t = det?.extratags || {};
@@ -434,8 +514,12 @@ $('hotelForm').addEventListener('submit', async e => {
       rating, note: $('f_note').value.trim(), photos: photoIds, updated: Date.now()
     }, false);
     if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
-    toast('Zapisano');
-    setTimeout(() => showCard(key), 300);
+    if (existing) { toast('Zapisano'); setTimeout(() => showCard(key), 300); }
+    else {
+      closeSheets(); setMode('globe'); render(); scrollToCard(key);
+      const where = [place.city, place.country].filter(Boolean).join(', ');
+      globe.dropPin(key, () => toast(`Nowy hotel na mapie: ${where || place.name}`));
+    }
   } catch (err) { toast(errText(err)); }
   finally { btn.disabled = false; btn.textContent = 'Zapisz'; }
 });
@@ -572,7 +656,7 @@ $('loginBtn').onclick = async () => {
 
 async function start(user) {
   me = user; members = {}; places = {}; visits = {}; shown = null; fitted = false;
-  closeSheets(); render();
+  closeSheets(); setMode('globe'); render();
   if (!user) { showLogin('Rodzinna mapa hoteli. Zaloguj się swoim kontem Google.'); return; }
   let member = null;
   try { member = await Cloud.get('members', user.email); } catch { member = null; }

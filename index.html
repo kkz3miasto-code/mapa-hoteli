@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mapa hoteli</title>
 <meta name="description" content="Rodzinna mapa hoteli z podróży: pinezki w kolorach domowników, linki, zdjęcia i statystyki.">
-<meta name="theme-color" content="#c8402a">
+<meta name="theme-color" content="#ff7d5e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-mode="globe">
 <header id="top">
   <h1>Mapa hoteli</h1>
   <button id="menuBtn" class="icon" aria-label="Menu">⋮</button>
@@ -22,15 +22,23 @@
 </header>
 
 <main>
-  <div id="map" aria-label="Mapa świata z hotelami"></div>
+  <div id="map" aria-label="Mapa ulic z hotelami"></div>
+  <button id="globeBtn">Wróć do globusa</button>
+  <div id="sky">
+    <i class="sun"></i><i class="cl c1"></i><i class="cl c2"></i><i class="cl c3"></i>
+    <canvas id="globe" role="img" aria-label="Globus z hotelami"></canvas>
+    <div id="year" hidden></div>
+    <div id="cards" aria-label="Hotele po kolei"></div>
+  </div>
   <div id="empty" hidden>
     <p><b>Mapa jest jeszcze pusta.</b><br>Dotknij „Dodaj hotel”, wpisz nazwę i gotowe.</p>
   </div>
 </main>
 
 <nav id="bar">
+  <button id="playBtn">Podróże</button>
   <button id="listBtn">Lista</button>
-  <button id="addBtn" class="primary">＋ Dodaj hotel</button>
+  <button id="addBtn" class="primary">Dodaj hotel</button>
 </nav>
 
 <!-- Sign-in -->
@@ -137,6 +145,12 @@
 <script src="db.js"></script>
 <script src="search.js"></script>
 <script src="cloud.js"></script>
+<script src="vendor/d3-array.min.js"></script>
+<script src="vendor/d3-geo.min.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="vendor/iso-numeric.js"></script>
+<script src="scenes.js"></script>
+<script src="globe.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
