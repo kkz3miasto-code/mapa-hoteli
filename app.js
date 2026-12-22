@@ -6,18 +6,28 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const safeUrl = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; } };
+const safeColor = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#8a8178';
 const flag = cc => cc && /^[a-z]{2}$/i.test(cc) ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1A5 + c.charCodeAt(0))) : '🏨';
-const nights = h => {
-  if (!h.from || !h.to) return 0;
-  const d = (new Date(h.to + 'T12:00') - new Date(h.from + 'T12:00')) / 864e5;
+const nights = v => {
+  if (!v.from || !v.to) return 0;
+  const d = (new Date(v.to + 'T12:00') - new Date(v.from + 'T12:00')) / 864e5;
   return d > 0 ? Math.round(d) : 0;
 };
 const fmtDate = d => d ? new Date(d + 'T12:00').toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const plural = (n, one, few, many) => n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? few : many;
+const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(hotel|the|resort|spa|&)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const distM = (a, b) => {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+};
+const PALETTE = ['#14b8a6', '#ec4899', '#f59e0b', '#6366f1', '#22c55e', '#ef4444', '#0ea5e9', '#a855f7', '#84cc16', '#f97316'];
+const S = Search;
 
-function toast(msg) {
+function toast(msg, ms = 2800) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600);
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms);
 }
 function confirmBox(text, yes = 'Usuń') {
   return new Promise(res => {
@@ -26,25 +36,39 @@ function confirmBox(text, yes = 'Usuń') {
     $('dialogYes').onclick = () => done(true); $('dialogNo').onclick = () => done(false);
   });
 }
+const errText = e => /permission/i.test(e?.code || e?.message || '') ? 'Brak uprawnień.' : 'Nie udało się zapisać. Sprawdź internet.';
 
 // ---------- sheets ----------
-const sheets = ['menu', 'list', 'card', 'form'];
+const sheets = ['menu', 'list', 'card', 'form', 'family'];
 function openSheet(id) { sheets.forEach(s => $(s).hidden = s !== id); }
 function closeSheets() { sheets.forEach(s => $(s).hidden = true); }
 document.addEventListener('click', e => {
-  if (e.target.closest('.sheet .close')) closeSheets();
+  if (e.target.closest('.sheet .close') && !e.target.closest('#form')) closeSheets();
   if (e.target.closest('#viewer')) $('viewer').hidden = true;
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheets(); $('viewer').hidden = true; } });
 
 // ---------- state ----------
-let hotels = [];
-const photoUrls = new Map();
-async function photoUrl(id) {
-  if (photoUrls.has(id)) return photoUrls.get(id);
-  const p = await DB.getPhoto(id);
-  if (!p) return '';
-  const u = URL.createObjectURL(p.blob); photoUrls.set(id, u); return u;
+let me = null;                 // {uid, email, name}
+let members = {};              // email -> {name, color}
+let places = {};               // key -> place
+let visits = {};               // id -> visit
+let shown = null;              // Set of emails shown on map (null = everyone)
+const photoCache = new Map();  // id -> data URL
+
+const visitsOf = key => Object.entries(visits).filter(([, v]) => v.place === key).map(([id, v]) => ({ id, ...v }));
+const myVisitId = key => `${key}__${me.uid}`;
+const memberName = e => members[e]?.name || (e || '').split('@')[0];
+const memberColor = e => safeColor(members[e]?.color);
+const isShown = v => !shown || shown.has(v.email);
+
+async function photoData(id) {
+  if (photoCache.has(id)) return photoCache.get(id);
+  try {
+    const p = await Cloud.get('photos', id);
+    const d = p && typeof p.data === 'string' && p.data.startsWith('data:image/') ? p.data : '';
+    photoCache.set(id, d); return d;
+  } catch { return ''; }
 }
 
 // ---------- map ----------
@@ -59,111 +83,155 @@ const cluster = L.markerClusterGroup({
   showCoverageOnHover: false,
   maxClusterRadius: 50,
   iconCreateFunction: c => {
-    const n = c.getChildCount();
-    return L.divIcon({ html: `<span>${n}</span>`, className: 'cluster', iconSize: [40, 40] });
+    const cols = [...new Set(c.getAllChildMarkers().flatMap(m => m.options.colors || []))];
+    return L.divIcon({ html: `<span style="background:${ring(cols)}"><b>${c.getChildCount()}</b></span>`, className: 'cluster', iconSize: [42, 42] });
   }
 });
 map.addLayer(cluster);
 
-function pinIcon(h) {
-  return L.divIcon({ className: 'pin', html: `<span><i>${flag(h.cc)}</i></span>`, iconSize: [36, 44], iconAnchor: [18, 42] });
+// Colour fill for a pin: one colour, or equal slices for several people.
+function ring(cols) {
+  if (!cols.length) return '#c8402a';
+  if (cols.length === 1) return cols[0];
+  const step = 100 / cols.length;
+  return `conic-gradient(${cols.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(',')})`;
+}
+function pinIcon(p, cols) {
+  return L.divIcon({ className: 'pin', html: `<span style="background:${ring(cols)}"><i>${flag(p.cc)}</i></span>`, iconSize: [36, 44], iconAnchor: [18, 42] });
 }
 
 let draftMarker = null;
 map.on('contextmenu', e => { // long press on phones, right click on desktop
+  if (!me) return;
   startForm(null, { lat: e.latlng.lat, lng: e.latlng.lng });
   reverseGeocode(e.latlng.lat, e.latlng.lng);
 });
 
 // ---------- render ----------
+function visiblePlaces() {
+  return Object.entries(places).map(([key, p]) => ({ key, ...p, vs: visitsOf(key).filter(isShown) }))
+    .filter(p => p.vs.length && typeof p.lat === 'number');
+}
 function render() {
+  const list = visiblePlaces();
   cluster.clearLayers();
-  hotels.forEach(h => {
-    if (typeof h.lat !== 'number') return;
-    const m = L.marker([h.lat, h.lng], { icon: pinIcon(h), title: h.name });
-    m.on('click', () => showCard(h.id));
+  list.forEach(p => {
+    const cols = [...new Set(p.vs.map(v => memberColor(v.email)))];
+    const m = L.marker([p.lat, p.lng], { icon: pinIcon(p, cols), title: p.name, colors: cols });
+    m.on('click', () => showCard(p.key));
     cluster.addLayer(m);
   });
-  const countries = new Set(hotels.map(h => (h.cc || h.country || '').toLowerCase()).filter(Boolean));
-  const cities = new Set(hotels.map(h => (h.city || '').toLowerCase()).filter(Boolean));
-  const n = hotels.reduce((a, h) => a + nights(h), 0);
+  const countries = new Set(list.map(p => (p.cc || p.country || '').toLowerCase()).filter(Boolean));
+  const cities = new Set(list.map(p => (p.city || '').toLowerCase()).filter(Boolean));
+  const n = list.reduce((a, p) => a + p.vs.reduce((b, v) => b + nights(v), 0), 0);
   const stat = (v, l) => `<span><b>${v}</b> ${l}</span>`;
-  $('stats').innerHTML = stat(hotels.length, plural(hotels.length, 'hotel', 'hotele', 'hoteli')) +
+  $('stats').innerHTML = stat(list.length, plural(list.length, 'hotel', 'hotele', 'hoteli')) +
     stat(countries.size, plural(countries.size, 'kraj', 'kraje', 'krajów')) +
     stat(cities.size, plural(cities.size, 'miasto', 'miasta', 'miast')) +
     (n ? stat(n, plural(n, 'noc', 'noce', 'nocy')) : '');
-  $('empty').hidden = hotels.length > 0;
+  $('empty').hidden = list.length > 0 || !me;
+  renderPeople();
   if (!$('list').hidden) renderList();
+  if (!$('family').hidden) renderFamily();
+  if (!$('card').hidden && $('card').dataset.key) showCard($('card').dataset.key, true);
 }
-
-async function load() {
-  try { hotels = await DB.allHotels(); } catch (e) { hotels = []; toast('Nie mogę otworzyć pamięci przeglądarki.'); }
-  hotels.sort((a, b) => (b.from || '').localeCompare(a.from || ''));
+function renderPeople() {
+  const ems = Object.keys(members);
+  $('people').innerHTML = ems.length > 1 ? ems.map(e => {
+    const on = !shown || shown.has(e);
+    const cnt = new Set(Object.values(visits).filter(v => v.email === e).map(v => v.place)).size;
+    return `<button class="chip person${on ? ' on' : ''}" data-e="${esc(e)}" aria-pressed="${on}"><i style="background:${memberColor(e)}"></i>${esc(memberName(e))} <b>${cnt}</b></button>`;
+  }).join('') : '';
+}
+$('people').addEventListener('click', e => {
+  const b = e.target.closest('.person'); if (!b) return;
+  const all = Object.keys(members);
+  const cur = shown ? new Set(shown) : new Set(all);
+  if (cur.has(b.dataset.e)) cur.delete(b.dataset.e); else cur.add(b.dataset.e);
+  shown = cur.size === all.length || cur.size === 0 ? null : cur;
   render();
-  const pts = hotels.filter(h => typeof h.lat === 'number').map(h => [h.lat, h.lng]);
-  if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 6 });
-  else if (pts.length === 1) map.setView(pts[0], 6);
+});
+
+let fitted = false;
+function fitOnce() {
+  if (fitted) return;
+  const pts = visiblePlaces().map(p => [p.lat, p.lng]);
+  if (!pts.length) return;
+  fitted = true;
+  if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 6 }); else map.setView(pts[0], 6);
 }
 
 // ---------- card ----------
-async function showCard(id) {
-  const h = hotels.find(x => x.id === id); if (!h) return;
-  const site = safeUrl(h.site), ta = safeUrl(h.ta);
-  const n = nights(h);
-  const dates = h.from ? `${fmtDate(h.from)}${h.to ? ' – ' + fmtDate(h.to) : ''}${n ? ` · ${n} ${plural(n, 'noc', 'noce', 'nocy')}` : ''}` : '';
+async function showCard(key, quiet) {
+  const p = places[key]; if (!p) { closeSheets(); return; }
+  const vs = visitsOf(key).sort((a, b) => (b.from || '').localeCompare(a.from || ''));
+  const mine = vs.find(v => v.email === me.email);
+  const site = safeUrl(p.site), ta = safeUrl(p.ta);
   const c = $('card');
+  c.dataset.key = key;
   c.innerHTML = `
-    <div class="sheetHead"><h2>${esc(h.name)}</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
-    <p class="where">${flag(h.cc)} ${esc([h.city, h.country].filter(Boolean).join(', '))}</p>
-    ${dates ? `<p class="dates">${esc(dates)}</p>` : ''}
-    ${h.rating ? `<p class="rating" aria-label="Ocena ${h.rating} na 5">${'★'.repeat(h.rating)}<span>${'★'.repeat(5 - h.rating)}</span></p>` : ''}
-    <div class="gallery" id="gal"></div>
-    ${h.note ? `<p class="note">${esc(h.note)}</p>` : ''}
+    <div class="sheetHead"><h2>${esc(p.name)}</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
+    <p class="where">${flag(p.cc)} ${esc([p.city, p.country].filter(Boolean).join(', '))}</p>
     <div class="links">
-      ${site ? `<a class="btn" href="${esc(site)}" target="_blank" rel="noopener">Strona hotelu</a>` : ''}
-      ${ta ? `<a class="btn" href="${esc(ta)}" target="_blank" rel="noopener">TripAdvisor / opinie</a>` : ''}
-      ${!site ? `<a class="btn" href="${esc(siteSearch(h.name, h.city))}" target="_blank" rel="noopener">Strona hotelu</a>` : ''}
-      ${!ta ? `<a class="btn" href="${esc(taSearch(h.name, h.city))}" target="_blank" rel="noopener">TripAdvisor / opinie</a>` : ''}
+      <a class="btn" href="${esc(site || S.siteSearch(p.name, p.city))}" target="_blank" rel="noopener">Strona hotelu</a>
+      <a class="btn" href="${esc(ta || S.taSearch(p.name, p.city))}" target="_blank" rel="noopener">TripAdvisor / opinie</a>
     </div>
+    <div class="stays">${vs.map(v => {
+      const n = nights(v);
+      const dates = v.from ? `${fmtDate(v.from)}${v.to ? ' – ' + fmtDate(v.to) : ''}${n ? ` · ${n} ${plural(n, 'noc', 'noce', 'nocy')}` : ''}` : 'bez dat';
+      return `<section class="stay">
+        <h3><i style="background:${memberColor(v.email)}"></i>${esc(memberName(v.email))}</h3>
+        <p class="dates">${esc(dates)}</p>
+        ${v.rating ? `<p class="rating" aria-label="Ocena ${v.rating} na 5">${'★'.repeat(v.rating)}<span>${'★'.repeat(5 - v.rating)}</span></p>` : ''}
+        ${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}
+        ${(v.photos || []).length ? `<div class="gallery" data-v="${esc(v.id)}"></div>` : ''}
+      </section>`;
+    }).join('')}</div>
     <div class="actions">
-      <button id="delBtn" class="danger ghost">Usuń</button>
-      <button id="editBtn" class="primary">Edytuj</button>
+      ${mine ? '<button id="delBtn" class="danger ghost">Usuń mój pobyt</button><button id="editBtn" class="primary">Edytuj</button>'
+             : '<button id="editBtn">Edytuj hotel</button><button id="joinBtn" class="primary">Też tu byłem/am</button>'}
     </div>`;
-  openSheet('card');
-  map.setView([h.lat, h.lng], Math.max(map.getZoom(), 12), { animate: true });
-  $('editBtn').onclick = () => startForm(h);
-  $('delBtn').onclick = async () => {
-    if (!await confirmBox(`Usunąć „${h.name}” z mapy?`)) return;
-    for (const p of h.photos || []) await DB.delPhoto(p);
-    await DB.delHotel(h.id);
-    hotels = hotels.filter(x => x.id !== h.id);
-    closeSheets(); render(); toast('Usunięto');
+  if (!quiet) { openSheet('card'); map.setView([p.lat, p.lng], Math.max(map.getZoom(), 12), { animate: true }); }
+  $('editBtn').onclick = () => startForm(key);
+  if ($('joinBtn')) $('joinBtn').onclick = () => startForm(key);
+  if ($('delBtn')) $('delBtn').onclick = async () => {
+    if (!await confirmBox(`Usunąć Twój pobyt w „${p.name}”?`)) return;
+    try {
+      for (const ph of mine.photos || []) await Cloud.del('photos', ph).catch(() => {});
+      await Cloud.del('visits', mine.id);
+      if (vs.length === 1) await Cloud.del('places', key);
+      closeSheets(); toast('Usunięto');
+    } catch (e) { toast(errText(e)); }
   };
-  const gal = $('gal');
-  for (const pid of h.photos || []) {
-    const u = await photoUrl(pid); if (!u) continue;
-    const img = document.createElement('img'); img.src = u; img.alt = 'Zdjęcie z pobytu'; img.loading = 'lazy';
-    img.addEventListener('click', () => { $('viewer').querySelector('img').src = u; $('viewer').hidden = false; });
-    gal.appendChild(img);
+  for (const g of c.querySelectorAll('.gallery')) {
+    const v = vs.find(x => x.id === g.dataset.v);
+    for (const pid of v?.photos || []) {
+      const d = await photoData(pid); if (!d || !g.isConnected) continue;
+      const img = document.createElement('img'); img.src = d; img.alt = 'Zdjęcie z pobytu'; img.loading = 'lazy';
+      img.addEventListener('click', () => { $('viewer').querySelector('img').src = d; $('viewer').hidden = false; });
+      g.appendChild(img);
+    }
   }
-  if (!gal.children.length) gal.remove();
 }
 
 // ---------- list ----------
 let countryFilter = '';
 function renderList() {
   const q = $('filter').value.trim().toLowerCase();
+  const list = visiblePlaces();
   const byCountry = {};
-  hotels.forEach(h => { const k = h.country || 'Inne'; (byCountry[k] = byCountry[k] || { n: 0, cc: h.cc }).n++; });
+  list.forEach(p => { const k = p.country || 'Inne'; (byCountry[k] = byCountry[k] || { n: 0, cc: p.cc }).n++; });
   $('countries').innerHTML = Object.entries(byCountry).sort((a, b) => b[1].n - a[1].n)
     .map(([k, v]) => `<button class="chip${countryFilter === k ? ' on' : ''}" data-c="${esc(k)}">${flag(v.cc)} ${esc(k)} <b>${v.n}</b></button>`).join('');
-  const rows = hotels.filter(h => (!countryFilter || (h.country || 'Inne') === countryFilter) &&
-    (!q || [h.name, h.city, h.country, h.note].join(' ').toLowerCase().includes(q)));
-  $('hotelList').innerHTML = rows.length ? rows.map(h => `
-    <li><button data-id="${esc(h.id)}">
-      <span class="fl">${flag(h.cc)}</span>
-      <span class="tx"><b>${esc(h.name)}</b><small>${esc([h.city, h.country].filter(Boolean).join(', '))}${h.from ? ' · ' + esc(fmtDate(h.from)) : ''}</small></span>
-      ${h.rating ? `<span class="st">${'★'.repeat(h.rating)}</span>` : ''}
+  const last = p => p.vs.reduce((m, v) => (v.from || '') > m ? v.from : m, '');
+  const rows = list.filter(p => (!countryFilter || (p.country || 'Inne') === countryFilter) &&
+    (!q || [p.name, p.city, p.country, ...p.vs.map(v => v.note)].join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => last(b).localeCompare(last(a)));
+  $('hotelList').innerHTML = rows.length ? rows.map(p => `
+    <li><button data-k="${esc(p.key)}">
+      <span class="fl">${flag(p.cc)}</span>
+      <span class="tx"><b>${esc(p.name)}</b><small>${esc([p.city, p.country].filter(Boolean).join(', '))}${last(p) ? ' · ' + esc(fmtDate(last(p))) : ''}</small></span>
+      <span class="dots">${[...new Set(p.vs.map(v => v.email))].map(e => `<i style="background:${memberColor(e)}" title="${esc(memberName(e))}"></i>`).join('')}</span>
     </button></li>`).join('') : '<li class="none">Brak hoteli.</li>';
 }
 $('listBtn').onclick = () => { openSheet('list'); renderList(); };
@@ -172,13 +240,34 @@ $('countries').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
   countryFilter = countryFilter === b.dataset.c ? '' : b.dataset.c; renderList();
 });
-$('hotelList').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) showCard(b.dataset.id); });
+$('hotelList').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) showCard(b.dataset.k); });
+
+// ---------- duplicates: one pin per hotel ----------
+function placeKeyFor(c) {
+  if (c.osm && /^[NWR]\d+$/.test(c.osm)) {
+    const k = 'osm-' + c.osm;
+    if (places[k]) return k;
+    const same = Object.entries(places).find(([, p]) => p.osm === c.osm);
+    if (same) return same[0];
+  }
+  const n = norm(c.name);
+  let best = null, bestD = Infinity;
+  for (const [k, p] of Object.entries(places)) {
+    if (typeof p.lat !== 'number') continue;
+    const d = distM(c, p);
+    const pn = norm(p.name);
+    const similar = n && pn && (n === pn || n.includes(pn) || pn.includes(n) || n.split(' ')[0] === pn.split(' ')[0]);
+    if ((d < 40 || (d < 300 && similar)) && d < bestD) { best = k; bestD = d; }
+  }
+  if (best) return best;
+  return c.osm && /^[NWR]\d+$/.test(c.osm) ? 'osm-' + c.osm : 'p-' + uid();
+}
 
 // ---------- form ----------
-let editing = null;      // hotel being edited (copy)
+let fPlaceKey = null;   // existing place being edited/joined
+let fPlace = null;      // place data on the form (lat, lng, cc, osm)
 let rating = 0;
-let formPhotos = [];     // photo ids currently on the form
-let newPhotos = [];      // photo ids added in this session of the form (to clean up on cancel)
+let formPhotos = [];    // [{id, data, isNew}]
 let removedPhotos = [];
 
 function setRating(v) {
@@ -189,59 +278,67 @@ function setRating(v) {
 $('f_rating').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setRating(+b.dataset.v === rating ? 0 : +b.dataset.v); });
 
 function setPlace(p) {
-  editing.lat = p.lat; editing.lng = p.lng;
-  if (p.cc) editing.cc = p.cc;
-  $('placeInfo').innerHTML = `📍 Pinezka: ${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
+  fPlace.lat = p.lat; fPlace.lng = p.lng;
+  if (p.cc) fPlace.cc = p.cc;
+  if (p.osm !== undefined) fPlace.osm = p.osm;
+  $('placeInfo').textContent = `📍 Pinezka: ${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
   $('placeInfo').classList.add('ok');
   if (draftMarker) map.removeLayer(draftMarker);
-  draftMarker = L.marker([p.lat, p.lng], { icon: pinIcon(editing), opacity: .7 }).addTo(map);
+  draftMarker = L.marker([p.lat, p.lng], { icon: pinIcon(fPlace, [memberColor(me.email)]), opacity: .7 }).addTo(map);
 }
 
-function startForm(h, at) {
-  editing = h ? { ...h } : { id: uid(), photos: [] };
-  $('formTitle').textContent = h ? 'Edytuj hotel' : 'Dodaj hotel';
-  $('f_name').value = editing.name || '';
-  $('f_city').value = editing.city || '';
-  $('f_country').value = editing.country || '';
-  $('f_from').value = editing.from || '';
-  $('f_to').value = editing.to || '';
-  $('f_site').value = editing.site || '';
-  $('f_ta').value = editing.ta || '';
-  $('f_note').value = editing.note || '';
+function startForm(key, at) {
+  fPlaceKey = key && places[key] ? key : null;
+  const p = fPlaceKey ? places[fPlaceKey] : {};
+  fPlace = { lat: p.lat, lng: p.lng, cc: p.cc || '', osm: p.osm || '' };
+  const mine = fPlaceKey ? visits[myVisitId(fPlaceKey)] || visitsOf(fPlaceKey).find(v => v.email === me.email) : null;
+  $('formTitle').textContent = fPlaceKey ? (mine ? 'Edytuj' : 'Mój pobyt') : 'Dodaj hotel';
+  $('searchBox').hidden = !!fPlaceKey;
+  $('f_name').value = p.name || ''; $('f_city').value = p.city || ''; $('f_country').value = p.country || '';
+  $('f_site').value = p.site || ''; $('f_ta').value = p.ta || '';
+  $('f_from').value = mine?.from || ''; $('f_to').value = mine?.to || ''; $('f_note').value = mine?.note || '';
   $('q').value = ''; $('results').innerHTML = '';
   $('placeInfo').textContent = 'Wyszukaj hotel powyżej, aby postawić pinezkę.'; $('placeInfo').classList.remove('ok');
-  setRating(editing.rating || 0);
-  formPhotos = [...(editing.photos || [])]; newPhotos = []; removedPhotos = [];
+  setRating(mine?.rating || 0);
+  formPhotos = (mine?.photos || []).map(id => ({ id })); removedPhotos = [];
   renderFormPhotos();
   if (at) setPlace(at);
-  else if (typeof editing.lat === 'number') setPlace({ lat: editing.lat, lng: editing.lng });
+  else if (typeof fPlace.lat === 'number') setPlace(fPlace);
   openSheet('form');
-  if (!h && !at) setTimeout(() => $('q').focus(), 50);
+  if (!fPlaceKey && !at) setTimeout(() => $('q').focus(), 50);
 }
 $('addBtn').onclick = () => startForm(null);
 
 async function renderFormPhotos() {
   const box = $('f_photos'); box.innerHTML = '';
-  for (const pid of formPhotos) {
-    const u = await photoUrl(pid); if (!u) continue;
-    const d = document.createElement('div'); d.className = 'thumb';
-    d.innerHTML = `<img src="${u}" alt=""><button type="button" aria-label="Usuń zdjęcie">✕</button>`;
-    d.querySelector('button').onclick = () => { formPhotos = formPhotos.filter(x => x !== pid); removedPhotos.push(pid); renderFormPhotos(); };
-    box.appendChild(d);
+  for (const ph of formPhotos) {
+    const d = ph.data || await photoData(ph.id); if (!d) continue;
+    const el = document.createElement('div'); el.className = 'thumb';
+    el.innerHTML = `<img src="${esc(d)}" alt=""><button type="button" aria-label="Usuń zdjęcie">✕</button>`;
+    el.querySelector('button').onclick = () => { formPhotos = formPhotos.filter(x => x !== ph); if (!ph.isNew) removedPhotos.push(ph.id); renderFormPhotos(); };
+    box.appendChild(el);
   }
 }
 
-function resizeImage(file, max = 1600, q = 0.82) {
+// Compressed JPEG as data URL, small enough for one Firestore document.
+function imageToDataUrl(src, max = 1280, q = 0.72) {
   return new Promise((res, rej) => {
-    const img = new Image(); const u = URL.createObjectURL(file);
+    const img = new Image();
+    const u = src instanceof Blob ? URL.createObjectURL(src) : src;
     img.onload = () => {
-      const s = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(u);
-      c.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/jpeg', q);
+      const draw = (mx, qq) => {
+        const s = Math.min(1, mx / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', qq);
+      };
+      let d = draw(max, q);
+      if (d.length > 900000) d = draw(960, 0.6);
+      if (d.length > 900000) d = draw(720, 0.5);
+      if (src instanceof Blob) URL.revokeObjectURL(u);
+      res(d);
     };
-    img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('img')); };
+    img.onerror = () => { if (src instanceof Blob) URL.revokeObjectURL(u); rej(new Error('img')); };
     img.src = u;
   });
 }
@@ -249,109 +346,20 @@ $('f_files').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
   let bad = 0;
   for (const f of files) {
-    try {
-      const blob = await resizeImage(f);
-      const id = uid(); await DB.putPhoto({ id, blob });
-      formPhotos.push(id); newPhotos.push(id);
-    } catch { bad++; }
+    try { formPhotos.push({ id: uid(), data: await imageToDataUrl(f), isNew: true }); } catch { bad++; }
   }
   renderFormPhotos();
   if (bad) toast(`Nie udało się wczytać ${bad} ${plural(bad, 'zdjęcia', 'zdjęć', 'zdjęć')}.`);
 });
 
-// Search (OpenStreetMap Nominatim) — names in Polish, else English (Latin script)
-const NOM = 'https://nominatim.openstreetmap.org';
-const LANG = 'accept-language=pl,en';
-const isLatin = s => !s || !/[^\u0000-\u024F\u1E00-\u1EFF\s\d.,'’()&\-–\/]/.test(s);
-const latinName = (nd, fallback) => {
-  if (!nd) return fallback;
-  for (const k of ['name:pl', 'name:en', 'int_name', 'name:latin', 'name:en-Latn', 'name:fr', 'name:de']) if (nd[k] && isLatin(nd[k])) return nd[k];
-  return fallback;
-};
-const cityOf = a => a.city || a.town || a.village || a.municipality || a.county || a.state || '';
-
-// A city still written in local script: look up its English/Latin name.
-async function latinCity(city, cc) {
-  if (isLatin(city)) return city;
-  try {
-    const r = await fetch(`${NOM}/search?format=jsonv2&namedetails=1&limit=1&${LANG}&city=${encodeURIComponent(city)}${cc ? '&countrycodes=' + cc : ''}`);
-    const [d] = await r.json();
-    const n = latinName(d?.namedetails, '');
-    return n || city;
-  } catch { return city; }
-}
-
-// Official website and TripAdvisor page from Wikidata, when the hotel has an entry there.
-async function wikidataLinks(qid) {
-  if (!/^Q\d+$/.test(qid || '')) return {};
-  try {
-    const r = await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=claims&format=json&origin=*`);
-    const c = (await r.json()).entities?.[qid]?.claims || {};
-    const val = p => c[p]?.[0]?.mainsnak?.datavalue?.value;
-    const ta = val('P3134');
-    return { site: typeof val('P856') === 'string' ? val('P856') : '', ta: typeof ta === 'string' ? `https://www.tripadvisor.com/${ta}` : '' };
-  } catch { return {}; }
-}
-// DuckDuckGo "!ducky" opens the first search result directly, i.e. the hotel's own page.
-const ducky = q => `https://duckduckgo.com/?q=${encodeURIComponent('!ducky ' + q)}`;
-const taSearch = (name, city) => ducky(['site:tripadvisor.com', name, city].filter(Boolean).join(' '));
-const siteSearch = (name, city) => ducky([name, city, 'hotel -site:booking.com -site:tripadvisor.com -site:hotels.com -site:expedia.com'].filter(Boolean).join(' '));
-const cityStrict = a => a.city || a.town || a.village || a.hamlet || '';
-
-// Photon (komoot) finds places by partial/fuzzy names much better than Nominatim; both use OpenStreetMap data.
-async function photonSearch(q) {
-  const c = map.getCenter();
-  const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lang=en&lat=${c.lat.toFixed(3)}&lon=${c.lng.toFixed(3)}&location_bias_scale=0.1`);
-  const j = await r.json();
-  const rank = f => f.properties.osm_key === 'tourism' ? 0 : f.properties.osm_key === 'amenity' ? 1 : 2;
-  return (j.features || []).filter(f => f.properties?.name).sort((a, b) => rank(a) - rank(b)).slice(0, 7).map(f => {
-    const p = f.properties;
-    return {
-      name: p.name, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
-      osm: p.osm_type && p.osm_id ? p.osm_type + p.osm_id : '',
-      cc: (p.countrycode || '').toLowerCase(), city: p.city || p.town || p.village || p.county || '', country: p.country || '',
-      label: [p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.city, p.state, p.country].filter(Boolean).join(', ')
-    };
-  });
-}
-async function nominatimSearch(q) {
-  const r = await fetch(`${NOM}/search?format=jsonv2&addressdetails=1&limit=7&${LANG}&q=${encodeURIComponent(q)}`);
-  return (await r.json()).map(d => ({
-    name: d.name || d.display_name.split(',')[0], lat: +d.lat, lon: +d.lon,
-    osm: d.osm_type && d.osm_id ? d.osm_type[0].toUpperCase() + d.osm_id : '',
-    cc: d.address?.country_code || '', city: cityOf(d.address || {}), country: d.address?.country || '', label: d.display_name
-  }));
-}
-// Last resort: hotels that have a Wikidata entry (coordinates included).
-async function wikidataSearch(q) {
-  const r = await fetch(`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=pl&uselang=pl&type=item&limit=7&format=json&origin=*`);
-  const hits = (await r.json()).search || [];
-  if (!hits.length) return [];
-  const ids = hits.map(h => h.id).join('|');
-  const e = (await (await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids}&props=claims|labels&languages=pl|en&format=json&origin=*`)).json()).entities || {};
-  return hits.map(h => {
-    const c = e[h.id]?.claims || {};
-    const co = c.P625?.[0]?.mainsnak?.datavalue?.value;
-    if (!co) return null;
-    return { name: e[h.id]?.labels?.pl?.value || e[h.id]?.labels?.en?.value || h.label, lat: co.latitude, lon: co.longitude, osm: '', qid: h.id, cc: '', city: '', country: '', label: h.description || 'Wikidata' };
-  }).filter(Boolean);
-}
-// Details for one OSM object: Polish/English names, website, Wikidata id.
-async function osmDetails(osm) {
-  if (!/^[NWR]\d+$/.test(osm)) return null;
-  try {
-    const r = await fetch(`${NOM}/lookup?format=jsonv2&addressdetails=1&namedetails=1&extratags=1&${LANG}&osm_ids=${osm}`);
-    return (await r.json())[0] || null;
-  } catch { return null; }
-}
-
+// Search: Photon → Nominatim → Wikidata, then details (Latin names, website, TripAdvisor).
 async function search() {
   const q = $('q').value.trim(); if (!q) return;
   $('results').innerHTML = '<li class="none">Szukam…</li>';
   let data = [];
-  try { data = await photonSearch(q); } catch { /* fall back below */ }
-  if (!data.length) { try { data = await nominatimSearch(q); } catch { /* next source */ } }
-  if (!data.length) { try { data = await wikidataSearch(q); } catch { /* none */ } }
+  try { data = await S.photonSearch(q, map.getCenter()); } catch { /* next source */ }
+  if (!data.length) { try { data = await S.nominatimSearch(q); } catch { /* next source */ } }
+  if (!data.length) { try { data = await S.wikidataSearch(q); } catch { /* none */ } }
   if (!data.length) {
     $('results').innerHTML = `<li class="none">Nie znalazłem w bazach map. Sprawdź adres w <a href="https://www.google.com/maps/search/${encodeURIComponent(q)}" target="_blank" rel="noopener">Google Maps</a> lub <a href="https://www.booking.com/searchresults.html?ss=${encodeURIComponent(q)}" target="_blank" rel="noopener">Booking</a>, potem wróć, zamknij to okno i przytrzymaj palec na mapie w miejscu hotelu.</li>`;
     return;
@@ -362,21 +370,24 @@ async function search() {
     const d = data[+b.dataset.i];
     if (!$('f_name').value) $('f_name').value = d.name;
     $('f_city').value = d.city; $('f_country').value = d.country;
-    setPlace({ lat: d.lat, lng: d.lon, cc: d.cc });
+    setPlace({ lat: d.lat, lng: d.lon, cc: d.cc, osm: d.osm || '' });
     map.setView([d.lat, d.lon], 14);
     $('results').innerHTML = '<li class="none">Pobieram stronę hotelu i TripAdvisor…</li>';
-    const det = await osmDetails(d.osm);
+    const det = await S.osmDetails(d.osm);
     const a = det?.address || {}, t = det?.extratags || {};
-    const name = latinName(det?.namedetails, d.name);
+    const name = S.latinName(det?.namedetails, d.name);
     if ($('f_name').value === d.name) $('f_name').value = name;
     if (a.country) $('f_country').value = a.country;
-    const [city, wd] = await Promise.all([latinCity(cityStrict(a) || d.city || cityOf(a), a.country_code || d.cc), wikidataLinks(t.wikidata || d.qid)]);
-    if (!d.osm && !$('f_city').value) reverseGeocode(d.lat, d.lon);
+    if (a.country_code) fPlace.cc = a.country_code;
+    const [city, wd] = await Promise.all([S.latinCity(S.cityStrict(a) || d.city || S.cityOf(a), a.country_code || d.cc), S.wikidataLinks(t.wikidata || d.qid)]);
+    if (!d.osm && !city) reverseGeocode(d.lat, d.lon);
     $('f_city').value = city;
     const site = t.website || t['contact:website'] || t.url || wd.site || '';
-    if (!$('f_site').value) $('f_site').value = site ? (/^https?:/i.test(site) ? site : 'https://' + site) : siteSearch(name, city);
-    if (!$('f_ta').value) $('f_ta').value = wd.ta || taSearch(name, city);
+    if (!$('f_site').value) $('f_site').value = site ? (/^https?:/i.test(site) ? site : 'https://' + site) : S.siteSearch(name, city);
+    if (!$('f_ta').value) $('f_ta').value = wd.ta || S.taSearch(name, city);
     $('results').innerHTML = '';
+    const dup = placeKeyFor({ ...fPlace, name });
+    if (places[dup]) toast(`Ten hotel jest już na mapie (${visitsOf(dup).map(v => memberName(v.email)).join(', ')}). Zapiszę go jako jedną pinezkę.`, 4500);
   };
 }
 $('qBtn').onclick = search;
@@ -384,122 +395,211 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefa
 
 async function reverseGeocode(lat, lng) {
   try {
-    const r = await fetch(`${NOM}/reverse?format=jsonv2&${LANG}&lat=${lat}&lon=${lng}`);
+    const r = await fetch(`${S.NOM}/reverse?format=jsonv2&${S.LANG}&lat=${lat}&lon=${lng}`);
     const d = await r.json(); const a = d.address || {};
-    if (!$('f_city').value) $('f_city').value = await latinCity(cityOf(a), a.country_code);
+    if (!$('f_city').value) $('f_city').value = await S.latinCity(S.cityOf(a), a.country_code);
     if (!$('f_country').value) $('f_country').value = a.country || '';
-    if (a.country_code && editing) { editing.cc = a.country_code; }
-    if (a.tourism === undefined && d.name && !$('f_name').value && d.category === 'tourism') $('f_name').value = d.name;
+    if (a.country_code && fPlace) fPlace.cc = a.country_code;
+    if (d.name && !$('f_name').value && d.category === 'tourism') $('f_name').value = d.name;
   } catch { /* offline: user types it */ }
 }
 
 $('hotelForm').addEventListener('submit', async e => {
   e.preventDefault();
-  if (typeof editing.lat !== 'number') { toast('Najpierw znajdź hotel w wyszukiwarce albo przytrzymaj palec na mapie.'); $('q').focus(); return; }
-  Object.assign(editing, {
-    name: $('f_name').value.trim(), city: $('f_city').value.trim(), country: $('f_country').value.trim(),
-    from: $('f_from').value, to: $('f_to').value, site: $('f_site').value.trim(), ta: $('f_ta').value.trim(),
-    note: $('f_note').value.trim(), rating, photos: formPhotos, updated: Date.now()
-  });
-  for (const p of removedPhotos) await DB.delPhoto(p);
-  await DB.putHotel(editing);
-  const i = hotels.findIndex(x => x.id === editing.id);
-  if (i >= 0) hotels[i] = editing; else hotels.unshift(editing);
-  if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
-  const id = editing.id; editing = null;
-  render(); showCard(id); toast('Zapisano');
+  if (typeof fPlace.lat !== 'number') { toast('Najpierw znajdź hotel w wyszukiwarce albo przytrzymaj palec na mapie.'); $('q').focus(); return; }
+  const btn = $('saveBtn'); btn.disabled = true; btn.textContent = 'Zapisuję…';
+  try {
+    const place = {
+      name: $('f_name').value.trim(), city: $('f_city').value.trim(), country: $('f_country').value.trim(),
+      cc: fPlace.cc || '', lat: fPlace.lat, lng: fPlace.lng, osm: fPlace.osm || '',
+      site: $('f_site').value.trim(), ta: $('f_ta').value.trim(), updated: Date.now()
+    };
+    const key = fPlaceKey || placeKeyFor(place);
+    const existing = places[key];
+    if (existing && !fPlaceKey) { // joining a hotel someone already added: keep their details, fill gaps
+      for (const k of ['site', 'ta', 'city', 'country', 'cc', 'osm']) if (existing[k]) delete place[k];
+      delete place.name; delete place.lat; delete place.lng;
+    }
+    if (!existing) place.by = me.email;
+    await Cloud.set('places', key, place);
+    const photoIds = [];
+    for (const ph of formPhotos) {
+      if (ph.isNew) { await Cloud.set('photos', ph.id, { data: ph.data, email: me.email, place: key }, false); photoCache.set(ph.id, ph.data); }
+      photoIds.push(ph.id);
+    }
+    for (const id of removedPhotos) await Cloud.del('photos', id).catch(() => {});
+    const vid = visitsOf(key).find(v => v.email === me.email)?.id || myVisitId(key);
+    await Cloud.set('visits', vid, {
+      place: key, email: me.email, from: $('f_from').value, to: $('f_to').value,
+      rating, note: $('f_note').value.trim(), photos: photoIds, updated: Date.now()
+    }, false);
+    if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
+    toast('Zapisano');
+    setTimeout(() => showCard(key), 300);
+  } catch (err) { toast(errText(err)); }
+  finally { btn.disabled = false; btn.textContent = 'Zapisz'; }
 });
-async function cancelForm() {
-  for (const p of newPhotos) await DB.delPhoto(p);
-  newPhotos = [];
+function cancelForm() {
   if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
   closeSheets();
 }
 $('cancelBtn').onclick = cancelForm;
 $('form').querySelector('.close').addEventListener('click', cancelForm);
 
-// ---------- menu: share / import / install ----------
-$('menuBtn').onclick = () => openSheet('menu');
-
-function blobToDataUrl(b) { return new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); }
-async function dataUrlToBlob(u) { return (await fetch(u)).blob(); }
-
-$('shareBtn').onclick = async () => {
-  if (!hotels.length) { toast('Najpierw dodaj jakiś hotel.'); return; }
-  toast('Przygotowuję plik…');
-  const out = [];
-  for (const h of hotels) {
-    const photos = [];
-    for (const pid of h.photos || []) { const p = await DB.getPhoto(pid); if (p) photos.push({ id: pid, data: await blobToDataUrl(p.blob) }); }
-    out.push({ ...h, photos });
+// ---------- family ----------
+let newColor = PALETTE[2];
+function renderFamily() {
+  $('memberList').innerHTML = Object.entries(members).map(([e, m]) => `
+    <li class="member">
+      <i style="background:${memberColor(e)}"></i>
+      <span class="tx"><b>${esc(m.name || e)}</b><small>${esc(e)}</small></span>
+      <span class="swatches mini" data-e="${esc(e)}">${PALETTE.map(c => `<button type="button" aria-label="Kolor" class="${c === m.color ? 'on' : ''}" data-c="${c}" style="background:${c}"></button>`).join('')}</span>
+      ${e !== me.email ? `<button type="button" class="icon rm" data-e="${esc(e)}" aria-label="Usuń z rodziny">✕</button>` : ''}
+    </li>`).join('');
+  const used = Object.values(members).map(m => m.color);
+  if (used.includes(newColor)) newColor = PALETTE.find(c => !used.includes(c)) || PALETTE[0];
+  $('m_colors').innerHTML = PALETTE.map(c => `<button type="button" aria-label="Kolor" class="${c === newColor ? 'on' : ''}" data-c="${c}" style="background:${c}"></button>`).join('');
+}
+$('familyBtn').onclick = () => { openSheet('family'); renderFamily(); };
+$('m_colors').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) { newColor = b.dataset.c; renderFamily(); } });
+$('memberList').addEventListener('click', async e => {
+  const sw = e.target.closest('.swatches button[data-c]');
+  if (sw) {
+    const em = sw.parentElement.dataset.e;
+    try { await Cloud.set('members', em, { color: sw.dataset.c }); } catch (err) { toast(errText(err) + ' Kolor innych osób zmienia właściciel mapy.'); }
+    return;
   }
-  const json = JSON.stringify({ app: 'mapa-hoteli', version: 1, exported: new Date().toISOString(), hotels: out });
-  const name = `moje-hotele-${new Date().toLocaleDateString('sv')}.json`;
-  const file = new File([json], name, { type: 'application/json' });
+  const rm = e.target.closest('.rm');
+  if (rm && await confirmBox(`Usunąć ${memberName(rm.dataset.e)} z rodziny? Ta osoba przestanie widzieć mapę.`)) {
+    try { await Cloud.del('members', rm.dataset.e); } catch (err) { toast(errText(err) + ' Usuwać może właściciel mapy.'); }
+  }
+});
+$('memberForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const em = $('m_email').value.trim().toLowerCase(), name = $('m_name').value.trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { toast('Wpisz poprawny adres e-mail.'); return; }
   try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'Moje hotele', text: 'Otwórz w aplikacji Mapa hoteli → Menu → Wczytaj listę od kogoś' });
-      return;
-    }
-  } catch (err) { if (err.name === 'AbortError') return; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  toast('Plik zapisany w Pobranych. Wyślij go rodzinie.');
-};
+    await Cloud.set('members', em, { name, color: newColor }, false);
+    $('m_email').value = ''; $('m_name').value = '';
+    toast(`Dodano: ${name}. Wyślij tej osobie link do aplikacji.`);
+  } catch (err) { toast(errText(err) + ' Dodawać może właściciel mapy.'); }
+});
 
+// ---------- moving data saved on this phone into the shared map ----------
+async function importHotels(list, getPhoto, label) {
+  let n = 0;
+  for (const h of list) {
+    if (!h || typeof h.lat !== 'number' || typeof h.lng !== 'number') continue;
+    const cand = { name: String(h.name || 'Hotel'), lat: h.lat, lng: h.lng, osm: '' };
+    const key = placeKeyFor(cand);
+    if (!places[key]) {
+      const place = {
+        name: cand.name, city: String(h.city || ''), country: String(h.country || ''), cc: /^[a-z]{2}$/i.test(h.cc || '') ? h.cc.toLowerCase() : '',
+        lat: h.lat, lng: h.lng, osm: '', site: String(h.site || ''), ta: String(h.ta || ''), by: me.email, updated: Date.now()
+      };
+      await Cloud.set('places', key, place);
+      places[key] = place; // so later duplicates in the same batch merge into it
+    }
+    const vid = myVisitId(key);
+    const prev = visits[vid];
+    const photoIds = [...(prev?.photos || [])];
+    for (const ph of h.photos || []) {
+      try {
+        const src = await getPhoto(ph); if (!src) continue;
+        const data = await imageToDataUrl(src);
+        const id = uid();
+        await Cloud.set('photos', id, { data, email: me.email, place: key }, false);
+        photoIds.push(id);
+      } catch { /* skip broken photo */ }
+    }
+    await Cloud.set('visits', vid, {
+      place: key, email: me.email, from: String(h.from || prev?.from || ''), to: String(h.to || prev?.to || ''),
+      rating: Math.max(0, Math.min(5, (h.rating | 0) || prev?.rating || 0)), note: String(h.note || prev?.note || ''),
+      photos: photoIds, updated: Date.now()
+    }, false);
+    n++;
+    toast(`${label}: ${n} z ${list.length}…`, 60000);
+  }
+  return n;
+}
+async function migrateLocal() {
+  const flagKey = 'migrated:' + me.email;
+  try { if (localStorage.getItem(flagKey)) return; } catch { return; }
+  let local = [];
+  try { local = await DB.allHotels(); } catch { return; }
+  if (!local.length) { try { localStorage.setItem(flagKey, '1'); } catch {} return; }
+  toast(`Przenoszę ${local.length} ${plural(local.length, 'hotel', 'hotele', 'hoteli')} z tego telefonu do wspólnej mapy…`, 60000);
+  try {
+    const n = await importHotels(local, async pid => (await DB.getPhoto(pid))?.blob, 'Przenoszę hotele');
+    localStorage.setItem(flagKey, '1');
+    toast(`Gotowe: ${n} ${plural(n, 'hotel', 'hotele', 'hoteli')} z tego telefonu jest teraz na wspólnej mapie.`, 5000);
+  } catch (e) { toast('Nie udało się przenieść wszystkich hoteli. Spróbuję przy następnym otwarciu.', 5000); }
+}
+
+// ---------- menu ----------
+$('menuBtn').onclick = () => { $('whoami').textContent = me ? `Zalogowano: ${memberName(me.email)} (${me.email})` : ''; openSheet('menu'); };
 $('importBtn').onclick = () => $('importFile').click();
 $('importFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const data = JSON.parse(await f.text());
     if (data.app !== 'mapa-hoteli' || !Array.isArray(data.hotels)) throw new Error('format');
-    let added = 0, updated = 0;
-    for (const raw of data.hotels) {
-      if (!raw || typeof raw.lat !== 'number' || typeof raw.lng !== 'number' || !raw.id) continue;
-      const cur = hotels.find(x => x.id === raw.id);
-      if (cur && (cur.updated || 0) >= (raw.updated || 0)) continue;
-      const photoIds = [];
-      for (const p of raw.photos || []) {
-        if (typeof p?.data !== 'string' || !p.data.startsWith('data:image/')) continue;
-        const id = String(p.id || uid());
-        await DB.putPhoto({ id, blob: await dataUrlToBlob(p.data) }); photoIds.push(id);
-      }
-      const h = {
-        id: String(raw.id), name: String(raw.name || 'Hotel'), city: String(raw.city || ''), country: String(raw.country || ''),
-        cc: /^[a-z]{2}$/i.test(raw.cc || '') ? raw.cc : '', lat: raw.lat, lng: raw.lng, from: String(raw.from || ''), to: String(raw.to || ''),
-        site: String(raw.site || ''), ta: String(raw.ta || ''), note: String(raw.note || ''),
-        rating: Math.max(0, Math.min(5, raw.rating | 0)), photos: photoIds, updated: raw.updated || Date.now()
-      };
-      await DB.putHotel(h);
-      if (cur) { hotels[hotels.indexOf(cur)] = h; updated++; } else { hotels.push(h); added++; }
-    }
-    closeSheets(); render();
-    toast(`Wczytano: ${added} ${plural(added, 'nowy hotel', 'nowe hotele', 'nowych hoteli')}${updated ? `, zaktualizowano ${updated}` : ''}.`);
+    closeSheets();
+    const n = await importHotels(data.hotels, async ph => typeof ph?.data === 'string' && ph.data.startsWith('data:image/') ? ph.data : null, 'Wczytuję');
+    toast(`Wczytano ${n} ${plural(n, 'hotel', 'hotele', 'hoteli')} jako Twoje pobyty.`, 4000);
   } catch { toast('To nie wygląda na plik z Mapy hoteli.'); }
 });
+$('logoutBtn').onclick = $('logoutBtn2').onclick = async () => { closeSheets(); await Cloud.signOut(); };
 
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('installBtn').hidden = false; });
 $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('installBtn').hidden = true; };
 window.addEventListener('appinstalled', () => toast('Zainstalowano. Ikona jest na ekranie głównym.'));
 
-$('demoBtn').onclick = async () => {
-  const demo = [
-    { name: 'Hotel Bristol', city: 'Warszawa', country: 'Polska', cc: 'pl', lat: 52.2427, lng: 21.0153, from: '2024-05-10', to: '2024-05-12', rating: 5, note: 'Przykładowy wpis.' },
-    { name: 'Hotel Stary', city: 'Kraków', country: 'Polska', cc: 'pl', lat: 50.0617, lng: 19.9373, from: '2023-09-01', to: '2023-09-04', rating: 4, note: 'Przykładowy wpis.' },
-    { name: 'Hotel Arts Barcelona', city: 'Barcelona', country: 'Hiszpania', cc: 'es', lat: 41.3866, lng: 2.1965, from: '2022-07-15', to: '2022-07-22', rating: 4, note: 'Przykładowy wpis.' },
-    { name: 'Hotel Danieli', city: 'Wenecja', country: 'Włochy', cc: 'it', lat: 45.4340, lng: 12.3423, from: '2021-10-03', to: '2021-10-06', rating: 5, note: 'Przykładowy wpis.' }
-  ];
-  for (const d of demo) { const h = { ...d, id: uid(), photos: [], updated: Date.now(), site: '', ta: '' }; await DB.putHotel(h); hotels.push(h); }
-  closeSheets(); render();
-  map.fitBounds(demo.map(d => [d.lat, d.lng]), { padding: [40, 40] });
-  toast('Dodano 4 przykładowe hotele. Możesz je usunąć z karty hotelu.');
+// ---------- sign-in and live data ----------
+function showLogin(text, canLogout) {
+  $('login').hidden = false;
+  $('loginText').textContent = text;
+  $('loginBtn').hidden = !!canLogout;
+  $('logoutBtn2').hidden = !canLogout;
+}
+$('loginBtn').onclick = async () => {
+  $('loginBtn').disabled = true;
+  try { await Cloud.signIn(); }
+  catch (e) { if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') toast('Logowanie nie powiodło się. Spróbuj jeszcze raz.'); }
+  finally { $('loginBtn').disabled = false; }
 };
+
+async function start(user) {
+  me = user; members = {}; places = {}; visits = {}; shown = null; fitted = false;
+  closeSheets(); render();
+  if (!user) { showLogin('Rodzinna mapa hoteli. Zaloguj się swoim kontem Google.'); return; }
+  let member = null;
+  try { member = await Cloud.get('members', user.email); } catch { member = null; }
+  if (!member) {
+    showLogin(`Konto ${user.email} nie jest na liście rodziny. Poproś właściciela mapy, żeby dodał ten adres w „Rodzina”.`, true);
+    return;
+  }
+  $('login').hidden = true;
+  let ready = 0;
+  const done = () => { if (++ready === 3) { render(); fitOnce(); migrateLocal(); } else render(); };
+  const onErr = () => toast('Brak połączenia z bazą. Pokazuję zapisane dane.');
+  let first = { m: true, p: true, v: true };
+  Cloud.watch('members', m => { members = m; first.m ? (first.m = false, done()) : render(); }, onErr);
+  Cloud.watch('places', m => { places = m; first.p ? (first.p = false, done()) : render(); }, onErr);
+  Cloud.watch('visits', m => { visits = m; first.v ? (first.v = false, done()) : render(); }, onErr);
+}
+
+if (!window.FIREBASE_CONFIG) {
+  showLogin('Aplikacja jest w trakcie konfiguracji. Zajrzyj za chwilę.');
+  $('loginBtn').hidden = true;
+} else {
+  Cloud.init(window.FIREBASE_CONFIG);
+  Cloud.onAuth(start);
+}
 
 // ---------- service worker (offline + install) ----------
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-
-load();
 })();

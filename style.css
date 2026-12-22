@@ -99,3 +99,35 @@ form input:not([type=file]),form textarea,#filter{display:block;width:100%;margi
 [hidden]{display:none!important}
 .leaflet-control-attribution{font-size:10px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* --- family version --- */
+#people{order:3;width:100%;padding:0;gap:6px}
+#people:empty{display:none}
+.chip.person{background:#ffffff26;border-color:#ffffff55;color:#fff;min-height:34px;display:inline-flex;gap:6px}
+.chip.person.on{background:#fff;color:#1d1a17;border-color:#fff}
+.chip.person:not(.on){opacity:.75}
+.chip.person i,.stay h3 i,.dots i,.member>i{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #0002;flex:none}
+#stats{order:4}
+.cluster span{color:#fff}
+.cluster span b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#1d1a17cc;font-size:13px}
+.stays{display:grid;gap:10px;margin:8px 0}
+.stay{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stay h3{display:flex;align-items:center;gap:8px;margin:0;font-size:16px}
+.stay .dates{margin:2px 0}
+.dots{display:flex;gap:3px}
+h3{font-size:16px;margin:16px 0 4px}
+#login{position:fixed;inset:0;z-index:4000;background:var(--red);display:grid;place-items:center;padding:20px}
+#login .box{background:var(--panel);border-radius:18px;padding:28px 22px;width:min(380px,100%);text-align:center;display:grid;gap:12px;justify-items:center}
+#login h2{margin:0;font-size:26px}
+#login p{margin:0;color:var(--muted)}
+#login button{width:100%}
+#login img{border-radius:18px}
+#memberList{list-style:none;padding:0;margin:8px 0}
+.member{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.member .tx{flex:1;min-width:140px}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.swatches button{width:34px;height:34px;min-height:34px;border-radius:50%;padding:0;border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
+.swatches button.on{box-shadow:0 0 0 3px var(--ink)}
+.swatches.mini{margin:0;gap:4px}
+.swatches.mini button{width:24px;height:24px;min-height:24px;border-width:2px}
+.rm{font-size:16px;min-width:40px;min-height:40px;color:var(--muted)}

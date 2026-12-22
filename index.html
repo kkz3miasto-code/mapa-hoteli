@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mapa hoteli</title>
-<meta name="description" content="Mapa hoteli z podróży: pinezki, linki, zdjęcia i statystyki.">
+<meta name="description" content="Rodzinna mapa hoteli z podróży: pinezki w kolorach domowników, linki, zdjęcia i statystyki.">
 <meta name="theme-color" content="#c8402a">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -16,14 +16,15 @@
 <body>
 <header id="top">
   <h1>Mapa hoteli</h1>
-  <div id="stats" aria-live="polite"></div>
   <button id="menuBtn" class="icon" aria-label="Menu">⋮</button>
+  <div id="people" class="chips" aria-label="Pokaż hotele osób"></div>
+  <div id="stats" aria-live="polite"></div>
 </header>
 
 <main>
   <div id="map" aria-label="Mapa świata z hotelami"></div>
   <div id="empty" hidden>
-    <p><b>Twoja mapa jest jeszcze pusta.</b><br>Dotknij „Dodaj hotel”, wpisz nazwę i gotowe.</p>
+    <p><b>Mapa jest jeszcze pusta.</b><br>Dotknij „Dodaj hotel”, wpisz nazwę i gotowe.</p>
   </div>
 </main>
 
@@ -32,20 +33,49 @@
   <button id="addBtn" class="primary">＋ Dodaj hotel</button>
 </nav>
 
+<!-- Sign-in -->
+<div id="login" hidden>
+  <div class="box">
+    <img src="icons/icon-192.png" alt="" width="72" height="72">
+    <h2>Mapa hoteli</h2>
+    <p id="loginText">Rodzinna mapa hoteli. Zaloguj się swoim kontem Google.</p>
+    <button id="loginBtn" class="primary">Zaloguj się przez Google</button>
+    <button id="logoutBtn2" hidden>Wyloguj</button>
+  </div>
+</div>
+
 <!-- Menu -->
 <div id="menu" class="sheet" hidden role="dialog" aria-label="Menu">
   <div class="sheetHead"><h2>Menu</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
-  <button class="row" id="shareBtn">Udostępnij moją listę (plik)</button>
-  <button class="row" id="importBtn">Wczytaj listę od kogoś</button>
+  <p class="hint" id="whoami"></p>
+  <button class="row" id="familyBtn">Rodzina i kolory pinezek</button>
+  <button class="row" id="importBtn">Wczytaj listę z pliku</button>
   <input type="file" id="importFile" accept=".json,application/json" hidden>
   <button class="row" id="installBtn" hidden>Zainstaluj na telefonie</button>
-  <button class="row" id="demoBtn">Dodaj przykładowe hotele</button>
-  <p class="hint" id="installHint">Na Androidzie: menu Chrome ⋮ → „Dodaj do ekranu głównego” / „Zainstaluj aplikację”. Dane są zapisane na tym urządzeniu.</p>
+  <button class="row" id="logoutBtn">Wyloguj</button>
+  <p class="hint">Na Androidzie: menu Chrome ⋮ → „Zainstaluj aplikację”.</p>
+</div>
+
+<!-- Family -->
+<div id="family" class="sheet tall" hidden role="dialog" aria-label="Rodzina">
+  <div class="sheetHead"><h2>Rodzina</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
+  <p class="hint">Każdy loguje się swoim kontem Google. Mapę widzą tylko osoby z tej listy.</p>
+  <ul id="memberList"></ul>
+  <form id="memberForm" autocomplete="off">
+    <h3>Dodaj osobę</h3>
+    <div class="two">
+      <label>Imię<input id="m_name" required></label>
+      <label>Gmail<input id="m_email" type="email" required placeholder="imie@gmail.com"></label>
+    </div>
+    <div class="swatches" id="m_colors" role="radiogroup" aria-label="Kolor pinezki"></div>
+    <button type="submit" class="primary">Dodaj do rodziny</button>
+    <p class="hint">Dodawać i usuwać osoby może tylko właściciel mapy. Każdy może zmienić swój kolor.</p>
+  </form>
 </div>
 
 <!-- List -->
 <div id="list" class="sheet tall" hidden role="dialog" aria-label="Lista hoteli">
-  <div class="sheetHead"><h2>Moje hotele</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
+  <div class="sheetHead"><h2>Hotele</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
   <input id="filter" type="search" placeholder="Szukaj hotelu, miasta, kraju…">
   <div id="countries" class="chips"></div>
   <ul id="hotelList"></ul>
@@ -58,17 +88,22 @@
 <div id="form" class="sheet tall" hidden role="dialog" aria-label="Hotel">
   <div class="sheetHead"><h2 id="formTitle">Dodaj hotel</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
   <form id="hotelForm" autocomplete="off">
-    <label class="search">Znajdź hotel
-      <div class="searchRow"><input id="q" type="search" placeholder="np. Hotel Bristol Warszawa"><button type="button" id="qBtn">Szukaj</button></div>
-    </label>
-    <ul id="results"></ul>
-    <p class="hint" id="pickHint">Nie ma na liście? Zamknij okno i przytrzymaj palec na mapie w miejscu hotelu.</p>
+    <div id="searchBox">
+      <label class="search">Znajdź hotel
+        <div class="searchRow"><input id="q" type="search" placeholder="np. Hotel Bristol Warszawa"><button type="button" id="qBtn">Szukaj</button></div>
+      </label>
+      <ul id="results"></ul>
+      <p class="hint">Nie ma na liście? Zamknij okno i przytrzymaj palec na mapie w miejscu hotelu.</p>
+    </div>
     <div id="placeInfo" class="placeInfo"></div>
     <label>Nazwa hotelu<input id="f_name" required></label>
     <div class="two">
       <label>Miasto<input id="f_city"></label>
       <label>Kraj<input id="f_country"></label>
     </div>
+    <label>Strona hotelu<input id="f_site" type="url" placeholder="https://…"></label>
+    <label>TripAdvisor<input id="f_ta" type="url" placeholder="https://…"></label>
+    <h3 id="myStayTitle">Mój pobyt</h3>
     <div class="two">
       <label>Przyjazd<input id="f_from" type="date"></label>
       <label>Wyjazd<input id="f_to" type="date"></label>
@@ -76,8 +111,6 @@
     <label>Ocena
       <div id="f_rating" class="stars" role="radiogroup"></div>
     </label>
-    <label>Strona hotelu<input id="f_site" type="url" placeholder="https://…"></label>
-    <label>TripAdvisor / Booking<input id="f_ta" type="url" placeholder="https://…"></label>
     <label>Notatka<textarea id="f_note" rows="3" placeholder="Z kim, co było super, co nie…"></textarea></label>
     <div class="photosEdit">
       <span>Zdjęcia</span>
@@ -91,15 +124,19 @@
   </form>
 </div>
 
-<!-- Photo viewer -->
 <div id="viewer" hidden><img alt=""><button class="icon close" aria-label="Zamknij">✕</button></div>
-
 <div id="toast" role="status" hidden></div>
 <div id="dialog" hidden role="alertdialog"><div class="box"><p id="dialogText"></p><div class="actions"><button id="dialogNo">Anuluj</button><button id="dialogYes" class="danger">Usuń</button></div></div></div>
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/leaflet.markercluster.js"></script>
+<script src="vendor/firebase-app-compat.js"></script>
+<script src="vendor/firebase-auth-compat.js"></script>
+<script src="vendor/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
 <script src="db.js"></script>
+<script src="search.js"></script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

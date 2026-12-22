@@ -1,6 +1,7 @@
 // App shell cached for offline use; map tiles cached as you browse.
-const VERSION = 'v4';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'manifest.webmanifest',
+const VERSION = 'v5';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'search.js', 'cloud.js', 'firebase-config.js',
+  'vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-firestore-compat.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css',
   'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
