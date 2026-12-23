@@ -4,7 +4,7 @@ function createGlobe(cv, on) {
   'use strict';
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const proj = d3.geoOrthographic().clipAngle(90).precision(.4);
-  const HOME = { lng: 14, lat: 38, zoom: 1.15 }, MAX = 9;
+  const HOME = { lng: 14, lat: 38, zoom: 1.15 }, MAX = 9, TOP = 100; // TOP: miejsce na pasek u góry
   let low, high, pins = [], ids = new Set(), rot = [-HOME.lng, -HOME.lat], zoom = HOME.zoom, sel = null, active = true;
   let moving = false, raf = 0, stopFly, rest, vel = [0, 0], trip = null, trail = [], drop = null, playId = 0, w = 0, h = 0, R = 1;
 
@@ -43,12 +43,12 @@ function createGlobe(cv, on) {
     const d = Math.min(devicePixelRatio || 1, 2.5); w = cv.clientWidth; h = cv.clientHeight;
     const W = Math.round(w * d), H = Math.round(h * d);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-    R = Math.max(60, Math.min(w * .45, (h - 150) * .46));
+    R = Math.max(60, Math.min(w * .45, (h - TOP - 150) * .46));
     const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return x;
   }
   function draw() {
     if (!low || !cv.clientWidth) return;
-    const x = size(), r = R * zoom, cx = w / 2, cy = (h - 130) / 2;
+    const x = size(), r = R * zoom, cx = w / 2, cy = TOP + (h - TOP - 130) / 2;
     proj.scale(r).translate([cx, cy]).rotate(rot);
     x.clearRect(0, 0, w, h); const path = d3.geoPath(proj, x);
     x.fillStyle = '#ffffff40'; x.beginPath(); x.arc(cx, cy, r + 14, 0, 7); x.fill();

@@ -5,4 +5,4 @@ Logowanie Google i wspólna baza Firebase; dane widzą tylko osoby z listy rodzi
 
 - `globe.js` rysuje globus (d3-geo, granice z world-atlas), `scenes.js` rysunki na kartach bez zdjęć.
 - Mapa ulic: OpenStreetMap + Leaflet. Wyszukiwanie: Photon, Nominatim, Wikidata.
-- Czcionka: Baloo 2 (SIL OFL 1.1).
+- Czcionka: Onest (SIL OFL 1.1).

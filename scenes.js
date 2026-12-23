@@ -23,5 +23,12 @@ function nameFor(p) {
   const hit = CITY.find(([r]) => r.test((p.city || '').trim())); if (hit) return hit[1];
   return BY[(p.cc || '').toLowerCase()] || (Math.abs(p.lat) < 24 ? 'palm' : Math.abs(p.lat) > 61 ? 'north' : 'town');
 }
-return p => `<svg class="sc" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SC[nameFor(p)]}</svg>`;
+// Rysunki dostają barwy motywu: ciemne miejsca pierwszą, jasne ostatnią z listy --scene.
+const rgb = h => { h = h.slice(1); if (h.length === 3) h = [...h].map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+const ramp = getComputedStyle(document.body).getPropertyValue('--scene').split(',').map(c => rgb(c.trim()));
+const tint = h => {
+  const [r, g, b] = rgb(h), k = Math.min(1, Math.max(0, ((r * .3 + g * .59 + b * .11) / 255 - .15) / .8)) * (ramp.length - 1), i = Math.min(ramp.length - 2, Math.floor(k));
+  return `rgb(${ramp[i].map((v, j) => Math.round(v + (ramp[i + 1][j] - v) * (k - i))).join()})`;
+};
+return p => `<svg class="sc" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SC[nameFor(p)].replace(/#[0-9a-f]{3}(?:[0-9a-f]{3})?\b/g, tint)}</svg>`;
 })();

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mapa hoteli</title>
 <meta name="description" content="Rodzinna mapa hoteli z podróży: pinezki w kolorach domowników, linki, zdjęcia i statystyki.">
-<meta name="theme-color" content="#ff7d5e">
+<meta name="theme-color" content="#021861">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -16,9 +16,11 @@
 <body data-mode="globe">
 <header id="top">
   <h1>Mapa hoteli</h1>
-  <button id="menuBtn" class="icon" aria-label="Menu">⋮</button>
-  <div id="people" class="chips" aria-label="Pokaż hotele osób"></div>
-  <div id="stats" aria-live="polite"></div>
+  <div class="row1">
+    <div id="people" role="group" aria-label="Pokaż hotele"></div>
+    <button id="menuBtn" class="icon" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M10 16h10"/></svg></button>
+  </div>
+  <div id="stats"></div>
 </header>
 
 <main>

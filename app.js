@@ -237,10 +237,11 @@ function render() {
   const cities = new Set(list.map(p => (p.city || '').toLowerCase()).filter(Boolean));
   const n = list.reduce((a, p) => a + p.vs.reduce((b, v) => b + nights(v), 0), 0);
   const stat = (v, l) => `<span><b>${v}</b> ${l}</span>`;
-  $('stats').innerHTML = stat(list.length, plural(list.length, 'hotel', 'hotele', 'hoteli')) +
+  $('stats').innerHTML = `<span class="big"><b>${countShown}</b> ${plural(list.length, 'hotel', 'hotele', 'hoteli')}</span><span class="more">` +
     stat(countries.size, plural(countries.size, 'kraj', 'kraje', 'krajów')) +
     stat(cities.size, plural(cities.size, 'miasto', 'miasta', 'miast')) +
-    (n ? stat(n, plural(n, 'noc', 'noce', 'nocy')) : '');
+    (n ? stat(n, plural(n, 'noc', 'noce', 'nocy')) : '') + '</span>';
+  countTo(list.length);
   $('empty').hidden = list.length > 0 || !me;
   renderPeople();
   if (dataReady) findPhotos();
@@ -248,22 +249,43 @@ function render() {
   if (!$('family').hidden) renderFamily();
   if (!$('card').hidden && $('card').dataset.key) showCard($('card').dataset.key, true);
 }
+// The hotel number runs up or down to its new value.
+let countShown = 0, countRun = 0;
+function countTo(to) {
+  const id = ++countRun, from = countShown, t0 = performance.now(), ms = matchMedia('(prefers-reduced-motion:reduce)').matches || from === to ? 0 : 700;
+  const step = t => {
+    if (id !== countRun) return; const k = ms ? Math.min(1, Math.max(0, t - t0) / ms) : 1;
+    countShown = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
+    const b = $('stats').querySelector('.big b'); if (b) b.textContent = countShown;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  step(t0);
+}
+let peopleSig = '';
 function renderPeople() {
-  const ems = Object.keys(members);
-  $('people').innerHTML = ems.length > 1 ? ems.map(e => {
-    const on = !shown || shown.has(e);
-    const cnt = new Set(Object.values(visits).filter(v => v.email === e).map(v => v.place)).size;
-    return `<button class="chip person${on ? ' on' : ''}" data-e="${esc(e)}" aria-pressed="${on}"><i style="background:${memberColor(e)}"></i>${esc(memberName(e))} <b>${cnt}</b></button>`;
-  }).join('') : '';
+  const ems = Object.keys(members).sort((a, b) => memberName(a).localeCompare(memberName(b), 'pl')).sort((a, b) => (b === me?.email) - (a === me?.email)), box = $('people');
+  const sig = ems.map(e => e + memberName(e)).join('|');
+  if (sig !== peopleSig) { // built once, so the switch can slide
+    peopleSig = sig;
+    box.innerHTML = ems.length < 2 ? '' :
+      '<button class="seg all" data-e="">Razem</button>' + ems.map(e => `<button class="seg" data-e="${esc(e)}"><i></i>${esc(memberName(e))}</button>`).join('');
+  }
+  const only = shown?.size === 1 ? [...shown][0] : '';
+  [...box.children].forEach(b => {
+    const e = b.dataset.e, on = e === only;
+    b.setAttribute('aria-pressed', on);
+    if (e) b.firstChild.style.background = memberColor(e);
+    if (on) { box.style.setProperty('--x', b.offsetLeft + 'px'); box.style.setProperty('--w', b.offsetWidth + 'px'); }
+  });
 }
 $('people').addEventListener('click', e => {
-  const b = e.target.closest('.person'); if (!b) return;
-  const all = Object.keys(members);
-  const cur = shown ? new Set(shown) : new Set(all);
-  if (cur.has(b.dataset.e)) cur.delete(b.dataset.e); else cur.add(b.dataset.e);
-  shown = cur.size === all.length || cur.size === 0 ? null : cur;
+  const b = e.target.closest('button'); if (!b) return;
+  shown = b.dataset.e ? new Set([b.dataset.e]) : null;
   render();
 });
+
+addEventListener('resize', renderPeople); // the highlight follows the button's real width
+document.fonts?.ready.then(renderPeople);
 
 let fitted = false;
 function fitOnce() {
