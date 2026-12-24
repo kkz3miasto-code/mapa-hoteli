@@ -1,7 +1,7 @@
 /* sel: zaznaczenie, pri: główny przycisk, soft: pozostałe przyciski, scene: barwy rysunków od ciemnej do jasnej */
 :root{color-scheme:light;--bg:#eef2ff;--panel:#fff;--ink:#021861;--muted:#4d5c93;--line:#d5def7;--gold:#de1110;--danger:#c40f0e;--focus:#de1110;
   --pri:#de1110;--onpri:#fff;--sel:#021861;--onsel:#fff;--soft:#dfe8ff;--onsoft:#021861;--bar:#021861;--barbtn:#255dce;--onbar:#fff;--toast:#fff;--ontoast:#021861;
-  --sky:linear-gradient(#021861,#0c2f8e 55%,#255dce);--sun:#de1110;--cloud:#4a7be0;--year:#fff;--glass:#ffffffe0;--edge:inset 0 0 0 1px #ffffff80,0 8px 24px #010b3059;--scene:#021861,#255dce,#de1110,#a9c1f5,#f7f9ff}
+  --sky:linear-gradient(#021861,#0c2f8e 55%,#255dce);--sun:radial-gradient(circle at 42% 18%,#fff0b0 0,#ffdc66 20%,#ffb92f 42%,#ff9222 64%,#ff6d1c 88%);--cloud:#4a7be0;--year:#fff;--glass:#ffffffe0;--edge:inset 0 0 0 1px #ffffff80,0 8px 24px #010b3059;--scene:#021861,#255dce,#de1110,#a9c1f5,#f7f9ff}
 @font-face{font-family:"Onest";font-weight:400 900;font-display:swap;src:url(vendor/onest-latin-ext-wght-normal.woff2) format("woff2");unicode-range:U+0100-02FF,U+1E00-1EFF,U+20A0-20C0}
 @font-face{font-family:"Onest";font-weight:400 900;font-display:swap;src:url(vendor/onest-latin-wght-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2122,U+2212}
 *{box-sizing:border-box;min-width:0}
@@ -128,7 +128,8 @@ main{background:var(--sky)}
 #globe{position:absolute;inset:0;width:100%;height:100%;touch-action:none;-webkit-touch-callout:none}
 #globeBtn{position:absolute;left:12px;top:calc(var(--top) + 10px);z-index:440;border-color:transparent;box-shadow:0 2px 10px #0003}
 [data-mode=globe] #globeBtn{display:none}
-.sun{position:absolute;width:150px;height:150px;border-radius:50%;background:var(--sun);right:-34px;top:66px}
+/* setting sun: pale gold at the top, deep orange low down, with a warm haze around it */
+.sun{position:absolute;width:150px;height:150px;border-radius:50%;right:-18px;top:84px;background:var(--sun);box-shadow:0 0 18px 4px #ffc65ccc,0 0 56px 20px #ff9440a6,0 0 130px 56px #ff5f4a5c}
 .cl{position:absolute;width:130px;height:36px;border-radius:20px;background:var(--cloud)}
 .cl::before{content:"";position:absolute;width:58px;height:58px;border-radius:50%;background:inherit;left:28px;bottom:6px}
 .cl::after{content:"";position:absolute;width:40px;height:40px;border-radius:50%;background:inherit;left:70px;bottom:8px}
