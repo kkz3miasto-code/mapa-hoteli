@@ -40,7 +40,18 @@ const errText = e => /permission/i.test(e?.code || e?.message || '') ? 'Brak upr
 
 // ---------- sheets ----------
 const sheets = ['menu', 'list', 'card', 'form', 'family'];
-function openSheet(id) { sheets.forEach(s => $(s).hidden = s !== id); }
+function openSheet(id) { sheets.forEach(s => $(s).hidden = s !== id); $(id).scrollTop = 0; }
+// Visible screen height (without browser bars and keyboard) for the sheets' max height.
+function fitViewport() {
+  const vv = window.visualViewport, h = vv ? vv.height : innerHeight;
+  document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+  // with the keyboard open the visible area can move: keep the open sheet's bottom on the visible part
+  const off = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+  sheets.forEach(s => { $(s).style.bottom = off ? off + 'px' : ''; });
+}
+fitViewport();
+(window.visualViewport || window).addEventListener('resize', fitViewport);
+window.visualViewport?.addEventListener('scroll', fitViewport);
 function closeSheets() { sheets.forEach(s => $(s).hidden = true); }
 document.addEventListener('click', e => {
   if (e.target.closest('.sheet .close') && !e.target.closest('#form')) closeSheets();

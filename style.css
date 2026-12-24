@@ -196,3 +196,7 @@ header button{border:0;min-height:0}
 
 .linkNote{flex-basis:100%;font-size:13px;color:var(--muted);margin:2px 0 0}
 #linkHint{font-size:13px;color:var(--muted);margin:4px 0}
+
+/* Wysokość okien liczona od widocznej części ekranu (pasek adresu, klawiatura na Androidzie), żeby góra z przyciskiem zamknięcia zawsze była osiągalna. */
+.sheet{max-height:70vh;max-height:calc(var(--vvh,100dvh) * .7);overscroll-behavior:contain}
+.sheet.tall{max-height:92vh;max-height:calc(var(--vvh,100dvh) * .92)}
