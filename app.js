@@ -313,15 +313,16 @@ function renderPeople() {
   if (sig !== peopleSig) { // built once, so the switch can slide
     peopleSig = sig;
     box.innerHTML = ems.length < 2 ? '' :
-      '<button class="seg all" data-e="">Wszystkie</button>' + ems.map(e => `<button class="seg" data-e="${esc(e)}"><i></i>${esc(memberName(e))}</button>`).join('') +
+      '<button class="seg all" data-e="">Wszyscy</button>' + ems.map(e => `<button class="seg" data-e="${esc(e)}"><i></i>${esc(memberName(e))}</button>`).join('') +
       `<button class="seg" data-e="${TOG}"><i></i>Razem</button>`;
   }
+  box.classList.remove('tight'); if (box.scrollWidth > box.clientWidth + 1) box.classList.add('tight'); // big system font or long names
   const only = shown?.size === 1 ? [...shown][0] : '';
   [...box.children].forEach(b => {
     const e = b.dataset.e, on = e === only;
     b.setAttribute('aria-pressed', on);
     if (e) b.firstChild.style.background = e === TOG ? TOGETHER : memberColor(e);
-    if (on) { box.style.setProperty('--x', b.offsetLeft + 'px'); box.style.setProperty('--w', b.offsetWidth + 'px'); }
+    if (on) { box.style.setProperty('--x', b.offsetLeft + 'px'); box.style.setProperty('--w', b.offsetWidth + 'px'); if (box.scrollWidth > box.clientWidth) box.scrollTo({ left: b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' }); }
   });
 }
 $('people').addEventListener('click', e => {
@@ -810,6 +811,11 @@ $('loginBtn').onclick = async () => {
   finally { $('loginBtn').disabled = false; }
 };
 
+// One-time wish of the map owner (2026-12-24): "Aleksandra" is called "Ola". Only the owner may write the marker,
+// so it runs from his phone; a name changed later in "Rodzina" is never overwritten again.
+function renameOla() {
+  for (const [e, m] of Object.entries(members)) if (m.name === 'Aleksandra' && !m.renamed) Cloud.set('members', e, { name: 'Ola', renamed: true }).catch(() => {});
+}
 async function start(user) {
   me = user; members = {}; places = {}; visits = {}; shown = null; fitted = false; dataReady = false; tried.clear(); found.clear();
   closeSheets(); setMode('globe'); render();
@@ -822,7 +828,7 @@ async function start(user) {
   }
   $('login').hidden = true;
   let ready = 0;
-  const done = () => { if (++ready === 3) { dataReady = true; render(); fitOnce(); migrateLocal(); } else render(); };
+  const done = () => { if (++ready === 3) { dataReady = true; render(); fitOnce(); migrateLocal(); renameOla(); } else render(); };
   const onErr = () => toast('Brak połączenia z bazą. Pokazuję zapisane dane.');
   let first = { m: true, p: true, v: true };
   Cloud.watch('members', m => { members = m; first.m ? (first.m = false, done()) : render(); }, onErr);
