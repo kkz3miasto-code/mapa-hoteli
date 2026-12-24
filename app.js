@@ -435,14 +435,16 @@ function placeKeyFor(c) {
     const same = Object.entries(places).find(([, p]) => p.osm === c.osm);
     if (same) return same[0];
   }
-  const n = norm(c.name);
+  const n = norm(c.name), nw = n.split(' ').filter(Boolean);
   let best = null, bestD = Infinity;
   for (const [k, p] of Object.entries(places)) {
     if (typeof p.lat !== 'number') continue;
+    if (c.osm && p.osm && c.osm !== p.osm) continue; // two different OpenStreetMap objects = two different hotels
     const d = distM(c, p);
-    const pn = norm(p.name);
-    const similar = n && pn && (n === pn || n.includes(pn) || pn.includes(n) || n.split(' ')[0] === pn.split(' ')[0]);
-    if ((d < 40 || (d < 300 && similar)) && d < bestD) { best = k; bestD = d; }
+    const pn = norm(p.name), pw = pn.split(' ').filter(Boolean);
+    // same name, or every word of the shorter name is in the longer one ("Bristol" / "Bristol Warsaw")
+    const similar = n && pn && (n === pn || nw.every(w => pw.includes(w)) || pw.every(w => nw.includes(w)));
+    if (((d < 40 && (similar || !n || !pn)) || (d < 300 && similar)) && d < bestD) { best = k; bestD = d; }
   }
   if (best) return best;
   return c.osm && /^[NWR]\d+$/.test(c.osm) ? 'osm-' + c.osm : 'p-' + uid();
@@ -617,20 +619,24 @@ $('hotelForm').addEventListener('submit', async e => {
     }
     if (!existing) place.by = me.email;
     else if ('site' in place && place.site !== (existing.site || '')) { Object.assign(place, { img: '', imgSrc: '', imgKind: '', imgAt: 0 }); tried.delete(key); found.delete(key); }
-    await Cloud.set('places', key, place);
+    let offline = false;
+    // Offline the database keeps changes on this phone and sends them when the internet is back.
+    const wait = p => offline ? (p.catch(() => {}), undefined) : Promise.race([p, new Promise(r => setTimeout(() => { offline = true; p.catch(() => {}); r(); }, 8000))]);
+    await wait(Cloud.set('places', key, place));
     const photoIds = [];
     for (const ph of formPhotos) {
-      if (ph.isNew) { await Cloud.set('photos', ph.id, { data: ph.data, email: me.email, place: key }, false); photoCache.set(ph.id, ph.data); }
+      if (ph.isNew) { await wait(Cloud.set('photos', ph.id, { data: ph.data, email: me.email, place: key }, false)); photoCache.set(ph.id, ph.data); }
       photoIds.push(ph.id);
     }
     for (const id of removedPhotos) await Cloud.del('photos', id).catch(() => {});
     const vid = visitsOf(key).find(v => v.email === me.email)?.id || myVisitId(key);
-    await Cloud.set('visits', vid, {
+    await wait(Cloud.set('visits', vid, {
       place: key, email: me.email, from: $('f_from').value, to: $('f_to').value,
       rating, note: $('f_note').value.trim(), photos: photoIds, updated: Date.now()
-    }, false);
+    }, false));
     if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
-    if (existing) { toast('Zapisano'); setTimeout(() => showCard(key), 300); }
+    if (offline) toast('Brak internetu: hotel jest zapisany na tym telefonie. Rodzina zobaczy go, gdy otworzysz aplikację z internetem.', 7000);
+    else if (existing) { toast('Zapisano'); setTimeout(() => showCard(key), 300); }
     else {
       closeSheets(); setMode('globe'); render(); scrollToCard(key);
       const where = [place.city, place.country].filter(Boolean).join(', ');
