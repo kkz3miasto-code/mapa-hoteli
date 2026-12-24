@@ -117,13 +117,16 @@
     <label>TripAdvisor<input id="f_ta" type="url" placeholder="https://…"></label>
     <p id="linkHint" class="hint" hidden>Szukam adresu strony hotelu i TripAdvisora…</p>
     <h3 id="myStayTitle">Mój pobyt</h3>
+    <div id="f_withBox" hidden>
+      <span class="choiceLabel">Z kim byłeś/aś w tym hotelu?</span>
+      <div id="f_with" class="choice" role="radiogroup" aria-label="Z kim">
+        <button type="button" role="radio" data-t="0">Osobno</button>
+        <button type="button" role="radio" data-t="1"><i></i><span>Byliśmy razem</span></button>
+      </div>
+    </div>
     <div class="two">
       <label>Przyjazd<input id="f_from" type="date"></label>
       <label>Wyjazd<input id="f_to" type="date"></label>
-    </div>
-    <div id="f_with" class="choice" role="radiogroup" aria-label="Z kim" hidden>
-      <button type="button" role="radio" data-t="0">Osobno</button>
-      <button type="button" role="radio" data-t="1"><i></i><span>Byliśmy razem</span></button>
     </div>
     <label>Ocena
       <div id="f_rating" class="stars" role="radiogroup"></div>

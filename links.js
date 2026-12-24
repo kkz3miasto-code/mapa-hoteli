@@ -34,14 +34,30 @@ async function wikidataNear(p) {
   return {};
 }
 
+// OpenStreetMap przez Overpass (bez limitu dziennego): hotel o tej nazwie do ~300 m od pinezki, z adresem strony.
+async function overpassNear(p) {
+  const w = words(p.name); if (typeof p.lat !== 'number' || !w.length) return {};
+  const q = `[out:json][timeout:20];nwr(around:300,${p.lat},${p.lng})[tourism~"^(hotel|guest_house|hostel|motel|apartment|resort)$"][name];out tags 40;`;
+  const j = await json('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q));
+  for (const el of j?.elements || []) {
+    const t = el.tags || {}, n = new Set(plain([t.name, t['name:en'], t['name:pl'], t.brand].join(' ')).split(' '));
+    if (!w.every(k => n.has(k))) continue;
+    const wd = t.wikidata ? await Search.wikidataLinks(t.wikidata) : {};
+    return { site: t.website || t['contact:website'] || t.url || wd.site, ta: wd.ta };
+  }
+  return {};
+}
+
 // Wyniki wyszukiwarki Google (adresy i tytuły), pobrane przez microlink.io, bo przeglądarka nie może ich czytać sama.
 let quotaUntil = 0;
 async function results(q) {
   if (Date.now() < quotaUntil) throw new Busy('limit');
-  const engines = [ // Google najpierw; gdy pokaże captchę lub nic nie zwróci, zapasowo DuckDuckGo i Bing
-    { url: 'https://www.google.com/search?hl=en&num=10&q=' + encodeURIComponent(q), sel: '#search a:has(h3)', tsel: '#search a:has(h3) h3' },
+  // Każde zapytanie zużywa dzienny limit, a Google przez microlink zwraca pustą stronę (sprawdzone 2026-12-24),
+  // więc najpierw DuckDuckGo, potem Bing, a Google na końcu.
+  const engines = [
     { url: 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), sel: 'a.result__a' },
-    { url: 'https://www.bing.com/search?setlang=en&q=' + encodeURIComponent(q), sel: 'li.b_algo h2 a' }
+    { url: 'https://www.bing.com/search?setlang=en&q=' + encodeURIComponent(q), sel: 'li.b_algo h2 a' },
+    { url: 'https://www.google.com/search?hl=en&num=10&q=' + encodeURIComponent(q), sel: '#search a:has(h3)', tsel: '#search a:has(h3) h3' }
   ];
   let busy = null;
   for (const en of engines) {
@@ -49,6 +65,7 @@ async function results(q) {
     let j;
     try { j = await json('https://api.microlink.io/?' + qs); }
     catch (e) { if (e.message === '429') { quotaUntil = Date.now() + 36e5; throw e; } busy = e; continue; }
+    if (j?.status === 'fail') { if (j.code === 'ERATE') { quotaUntil = Date.now() + 36e5; throw new Busy('limit'); } continue; }
     const links = [].concat(j?.data?.links || []), titles = [].concat(j?.data?.titles || []);
     const out = links.map((h, i) => ({ url: unwrap(h), title: String(titles[i] || '') })).filter(r => r.url);
     if (out.length) return out;
@@ -105,6 +122,7 @@ async function find(p) {
     const wd = await Search.wikidataLinks(t.wikidata);
     return { site: t.website || t['contact:website'] || t.url || wd.site, ta: wd.ta };
   });
+  await step(() => overpassNear(p));
   await step(() => wikidataNear(p));
   const where = [p.city, p.country].filter(Boolean).join(' ');
   await step(async () => { const list = await results(`${p.name} ${where}`); return { site: pickSite(list, p), ta: pickTa(list, p) }; });

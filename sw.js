@@ -1,5 +1,5 @@
 // App shell cached for offline use; map tiles cached as you browse.
-const VERSION = 'v11';
+const VERSION = 'v12';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'search.js', 'cloud.js', 'scenes.js', 'globe.js', 'photos.js', 'links.js', 'firebase-config.js',
   'vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-firestore-compat.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css',
@@ -27,7 +27,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.origin === location.origin) {
     // network first, so updates arrive; cache when offline
-    e.respondWith(fetch(e.request).then(r => {
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
       const copy = r.clone(); caches.open('shell-' + VERSION).then(c => c.put(e.request, copy)); return r;
     }).catch(() => caches.match(e.request).then(r => r || caches.match('index.html'))));
   }

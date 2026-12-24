@@ -201,7 +201,7 @@ async function findPhotos() {
 // Missing hotel website / TripAdvisor page: looked up once per hotel and saved for the whole family.
 const linkBusy = new Set(), linkTried = new Set();
 let linkRun = false;
-const needsLinks = p => (!p.site || HotelLinks.isSearch(p.site) || !p.ta || HotelLinks.isSearch(p.ta)) && !(Date.now() - (p.linksAt || 0) < 7 * 864e5);
+const needsLinks = p => (!p.site || HotelLinks.isSearch(p.site) || !p.ta || HotelLinks.isSearch(p.ta)) && !(Date.now() - (p.linksAt || 0) < 864e5);
 async function findLinks(first) {
   if (first && places[first] && !linkTried.has(first)) { linkTried.delete(first); linkQueue.unshift(first); }
   if (linkRun || !me) return; linkRun = true;
@@ -496,6 +496,8 @@ function startForm(key, at) {
   $('placeInfo').textContent = 'Wyszukaj hotel powyżej, aby postawić pinezkę.'; $('placeInfo').classList.remove('ok');
   setRating(mine?.rating || 0);
   setWith(!!mine?.together);
+  // Editing a saved hotel: the "together" choice comes first, so it is seen without scrolling.
+  const wb = $('f_withBox'); if (fPlaceKey) $('placeInfo').after(wb); else $('myStayTitle').after(wb);
   formPhotos = (mine?.photos || []).map(id => ({ id })); removedPhotos = [];
   renderFormPhotos();
   globe.halt();
@@ -666,7 +668,7 @@ let fTogether = false;
 function setWith(t) {
   const box = $('f_with'), rest = me ? others(me.email) : [];
   fTogether = t && rest.length > 0;
-  box.hidden = !rest.length;
+  $('f_withBox').hidden = !rest.length;
   box.querySelector('[data-t="1"] span').textContent = 'Byliśmy razem';
   box.querySelector('[data-t="1"] i').style.background = TOGETHER;
   for (const b of box.children) b.setAttribute('aria-checked', String((b.dataset.t === '1') === fTogether));
@@ -846,6 +848,9 @@ if (!window.FIREBASE_CONFIG) {
 
 // ---------- service worker (offline + install) ----------
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  // When a new version takes over, reload once so the phone never keeps running the old app.
+  let reloaded = false, hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded && $('form').hidden) { reloaded = true; location.reload(); } hadCtrl = true; });
 }
 })();

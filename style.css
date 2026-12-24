@@ -204,7 +204,8 @@ header button{border:0;min-height:0}
 .sheet{max-height:70vh;max-height:calc(var(--vvh,100dvh) * .7);overscroll-behavior:contain}
 .sheet.tall{max-height:92vh;max-height:calc(var(--vvh,100dvh) * .92)}
 .member input.mname{display:block;width:100%;font:inherit;font-weight:700;border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin-bottom:2px;background:var(--panel);color:var(--ink)}
-.choice{display:flex;gap:4px;padding:4px;margin:4px 0 12px;border-radius:22px;background:var(--glass,rgba(255,255,255,.08))}
+.choiceLabel{display:block;font-size:13px;color:var(--muted);margin:2px 0 4px}
+.choice{display:flex;gap:4px;padding:4px;margin:0 0 12px;border:1.5px solid #c026d355;border-radius:22px;background:var(--glass,rgba(255,255,255,.08))}
 .choice button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:38px;border-radius:18px;background:none;color:var(--ink);font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .choice button[aria-checked=true]{background:var(--sel);color:var(--onsel)}
 .choice i{flex:none;width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
