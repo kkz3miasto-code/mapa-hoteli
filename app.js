@@ -358,9 +358,8 @@ async function showCard(key, quiet) {
     <p class="where">${flag(p.cc)} ${esc([p.city, p.country].filter(Boolean).join(', '))}</p>
     <div class="links">
       ${site ? `<a class="btn" href="${esc(site)}" target="_blank" rel="noopener">Strona hotelu</a>` : ''}
-      ${ta ? `<a class="btn" href="${esc(ta)}" target="_blank" rel="noopener">TripAdvisor / opinie</a>` : ''}
+      ${ta ? `<a class="btn" href="${esc(ta)}" target="_blank" rel="noopener">TripAdvisor</a>` : ''}
       ${!site || !ta ? `<span class="linkNote">${linkBusy.has(key) ? 'Szukam adresu strony hotelu…' : `Brak ${!site && !ta ? 'adresu strony i TripAdvisora' : !site ? 'adresu strony hotelu' : 'strony na TripAdvisorze'}. Możesz go wkleić w „Edytuj”.`}</span>` : ''}
-      ${typeof p.lat === 'number' ? '<button id="streetBtn">Mapa ulic</button>' : ''}
     </div>
     <div class="stays">${vs.map(v => {
       const n = nights(v);
@@ -383,7 +382,6 @@ async function showCard(key, quiet) {
     if (mode === 'street') map.setView([p.lat, p.lng], Math.max(map.getZoom(), 12), { animate: true });
     else { globe.select(key); scrollToCard(key); }
   }
-  if ($('streetBtn')) $('streetBtn').onclick = () => { closeSheets(); openStreets(p.lat, p.lng, 15); };
   $('editBtn').onclick = () => startForm(key);
   if ($('joinBtn')) $('joinBtn').onclick = () => startForm(key);
   if ($('delBtn')) $('delBtn').onclick = async () => {
