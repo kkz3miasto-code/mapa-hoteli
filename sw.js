@@ -1,11 +1,11 @@
 // App shell cached for offline use; map tiles cached as you browse.
-const VERSION = 'v14';
+const VERSION = 'v15';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'search.js', 'cloud.js', 'scenes.js', 'globe.js', 'photos.js', 'links.js', 'firebase-config.js',
   'vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-firestore-compat.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css',
   'vendor/d3-array.min.js', 'vendor/d3-geo.min.js', 'vendor/topojson-client.min.js', 'vendor/iso-numeric.js',
   'vendor/countries-110m.json', 'vendor/countries-50m.json', 'vendor/onest-latin-wght-normal.woff2', 'vendor/onest-latin-ext-wght-normal.woff2',
-  'icons/icon-192.png', 'icons/icon-512.png'];
+  'img/beach.svg', 'img/palm.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open('shell-' + VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

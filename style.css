@@ -1,7 +1,7 @@
 /* sel: zaznaczenie, pri: główny przycisk, soft: pozostałe przyciski, scene: barwy rysunków od ciemnej do jasnej */
 :root{color-scheme:light;--bg:#eef2ff;--panel:#fff;--ink:#021861;--muted:#4d5c93;--line:#d5def7;--gold:#de1110;--danger:#c40f0e;--focus:#de1110;
   --pri:#de1110;--onpri:#fff;--sel:#021861;--onsel:#fff;--soft:#dfe8ff;--onsoft:#021861;--bar:#021861;--barbtn:#255dce;--onbar:#fff;--toast:#fff;--ontoast:#021861;
-  --sky:linear-gradient(#021861,#0c2f8e 55%,#255dce);--sun:radial-gradient(circle at 42% 18%,#fff0b0 0,#ffdc66 20%,#ffb92f 42%,#ff9222 64%,#ff6d1c 88%);--cloud:#4a7be0;--year:#fff;--glass:#ffffffe0;--edge:inset 0 0 0 1px #ffffff80,0 8px 24px #010b3059;--scene:#021861,#255dce,#de1110,#a9c1f5,#f7f9ff}
+  --sky:linear-gradient(#4f97dc,#8dbdec 45%,#c9e1f6 80%);--sun:radial-gradient(circle at 42% 18%,#fff0b0 0,#ffdc66 20%,#ffb92f 42%,#ff9222 64%,#ff6d1c 88%);--cloud:#fff;--year:#fff;--glass:#ffffffe0;--edge:inset 0 0 0 1px #ffffff80,0 8px 24px #010b3059;--scene:#021861,#255dce,#de1110,#a9c1f5,#f7f9ff}
 @font-face{font-family:"Onest";font-weight:400 900;font-display:swap;src:url(vendor/onest-latin-ext-wght-normal.woff2) format("woff2");unicode-range:U+0100-02FF,U+1E00-1EFF,U+20A0-20C0}
 @font-face{font-family:"Onest";font-weight:400 900;font-display:swap;src:url(vendor/onest-latin-wght-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2122,U+2212}
 *{box-sizing:border-box;min-width:0}
@@ -130,10 +130,16 @@ main{background:var(--sky)}
 [data-mode=globe] #globeBtn{display:none}
 /* setting sun: pale gold at the top, deep orange low down, with a warm haze around it */
 .sun{position:absolute;width:150px;height:150px;border-radius:50%;right:-18px;top:84px;background:var(--sun);box-shadow:0 0 18px 4px #ffc65ccc,0 0 56px 20px #ff9440a6,0 0 130px 56px #ff5f4a5c}
-.cl{position:absolute;width:130px;height:36px;border-radius:20px;background:var(--cloud)}
-.cl::before{content:"";position:absolute;width:58px;height:58px;border-radius:50%;background:inherit;left:28px;bottom:6px}
-.cl::after{content:"";position:absolute;width:40px;height:40px;border-radius:50%;background:inherit;left:70px;bottom:8px}
-.c1{left:-46px;top:158px}.c2{right:-52px;top:56%}.c3{left:-30px;top:64%;transform:scale(.7)}
+/* clouds: soft puffs; beach and palm leaves are drawings (img/) */
+.cl{position:absolute;width:210px;height:90px;background:radial-gradient(closest-side,var(--cloud) 20%,#fff0) 0 34px/120px 52px,radial-gradient(closest-side,var(--cloud) 25%,#fff0) 52px 0/104px 78px,radial-gradient(closest-side,var(--cloud) 15%,#fff0) 92px 30px/118px 56px;background-repeat:no-repeat;opacity:.9}
+.c1{left:56px;top:96px;transform:scale(.8)}.c2{right:-70px;top:50%}.c3{left:-90px;top:42%;transform:scale(.8);opacity:.7}
+#sky .beach{position:absolute;left:0;bottom:0;width:100%;height:max(330px,48%);object-fit:cover;object-position:50% 100%}
+#sky .palm{position:absolute;left:0;top:36px;width:190px}
+@media(min-width:600px){ /* wide screens: the beach keeps its shape on the left, the lagoon runs on to the right edge */
+  #sky::before{content:"";position:absolute;left:0;right:0;bottom:0;height:252px;background:linear-gradient(#5aa9cf,#74c9de 16%,#9fe0e4 50%,#d3f3ec)}
+  #sky .beach{width:546px;height:462px}
+  #sky .palm{width:260px;top:-20px}
+}
 #year{position:absolute;left:0;right:0;top:calc(var(--top) + 4px);text-align:center;font-size:60px;font-weight:800;line-height:1;color:var(--year);text-shadow:0 0 3px var(--ink),0 2px 14px var(--ink);pointer-events:none}
 #cards{position:absolute;left:0;right:0;bottom:12px;display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 max(11%,calc(50% - 190px));scrollbar-width:none}
 #cards::-webkit-scrollbar{display:none}
