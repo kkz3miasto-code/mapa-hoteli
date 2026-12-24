@@ -484,6 +484,7 @@ function startForm(key, at) {
   $('f_name').value = p.name || ''; $('f_city').value = p.city || ''; $('f_country').value = p.country || '';
   $('f_site').value = p.site || ''; $('f_ta').value = p.ta || '';
   $('f_from').value = mine?.from || ''; $('f_to').value = mine?.to || ''; $('f_note').value = mine?.note || '';
+  $('f_to').min = $('f_from').value || '';
   $('q').value = ''; $('results').innerHTML = '';
   $('placeInfo').textContent = 'Wyszukaj hotel powyżej, aby postawić pinezkę.'; $('placeInfo').classList.remove('ok');
   setRating(mine?.rating || 0);
@@ -495,6 +496,13 @@ function startForm(key, at) {
   openSheet('form');
   if (!fPlaceKey && !at) setTimeout(() => $('q').focus(), 50);
 }
+// After choosing the arrival date, the departure calendar opens in the same month and year:
+// the departure is pre-set to the next day (a phone's date picker opens at the field's value).
+$('f_from').addEventListener('change', () => {
+  const f = $('f_from').value, t = $('f_to'); t.min = f || '';
+  if (!f) return;
+  if (!t.value || t.value < f || t.value === t.dataset.auto) { const d = new Date(f + 'T12:00'); d.setDate(d.getDate() + 1); t.value = t.dataset.auto = d.toISOString().slice(0, 10); }
+});
 $('addBtn').onclick = () => startForm(null);
 
 async function renderFormPhotos() {
