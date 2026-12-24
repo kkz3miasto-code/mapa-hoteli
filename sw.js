@@ -1,5 +1,5 @@
 // App shell cached for offline use; map tiles cached as you browse.
-const VERSION = 'v9';
+const VERSION = 'v10';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'search.js', 'cloud.js', 'scenes.js', 'globe.js', 'photos.js', 'links.js', 'firebase-config.js',
   'vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-firestore-compat.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css',

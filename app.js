@@ -22,6 +22,8 @@ const distM = (a, b) => {
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(x));
 };
+// Stays we had together have their own colour (magenta, clearly apart from Ola's pink).
+const TOGETHER = '#c026d3', TOG = '__razem';
 const PALETTE = ['#14b8a6', '#ec4899', '#f59e0b', '#6366f1', '#22c55e', '#ef4444', '#0ea5e9', '#a855f7', '#84cc16', '#f97316'];
 const S = Search;
 
@@ -71,7 +73,10 @@ const visitsOf = key => Object.entries(visits).filter(([, v]) => v.place === key
 const myVisitId = key => `${key}__${me.uid}`;
 const memberName = e => members[e]?.name || (e || '').split('@')[0];
 const memberColor = e => safeColor(members[e]?.color);
-const isShown = v => !shown || shown.has(v.email);
+const isShown = v => !shown || (shown.has(TOG) ? !!v.together : shown.has(v.email) || !!v.together);
+const visitColor = v => v.together ? TOGETHER : memberColor(v.email);
+const others = e => Object.keys(members).filter(x => x !== e).sort((a, b) => memberName(a).localeCompare(memberName(b), 'pl'));
+const stayNames = v => v.together ? [v.email, ...others(v.email)].map(memberName).join(' i ') : memberName(v.email);
 
 async function photoData(id) {
   if (photoCache.has(id)) return photoCache.get(id);
@@ -147,7 +152,7 @@ function renderCards(list) {
   const rows = [...list].sort((a, b) => (firstDate(a) || '9999').localeCompare(firstDate(b) || '9999') || a.name.localeCompare(b.name, 'pl'));
   const html = rows.map(p => {
     const ph = p.vs.flatMap(v => v.photos || [])[0];
-    return `<button data-k="${esc(p.key)}"><span class="pic"${ph ? ` data-ph="${esc(ph)}"` : ''}>${Scenes(p)}</span><span class="t"><b>${esc(p.name)}</b><span class="pl">${esc([p.city, p.country].filter(Boolean).join(', '))}</span><span class="dots">${[...new Set(p.vs.map(v => v.email))].map(e => `<i style="background:${memberColor(e)}"></i>`).join('')}<small>${esc(firstDate(p).slice(0, 4))}</small></span></span></button>`;
+    return `<button data-k="${esc(p.key)}"><span class="pic"${ph ? ` data-ph="${esc(ph)}"` : ''}>${Scenes(p)}</span><span class="t"><b>${esc(p.name)}</b><span class="pl">${esc([p.city, p.country].filter(Boolean).join(', '))}</span><span class="dots">${[...new Set(p.vs.map(visitColor))].map(c => `<i style="background:${c}"></i>`).join('')}<small>${esc(firstDate(p).slice(0, 4))}</small></span></span></button>`;
   }).join('');
   if (html === cardsHtml) { webPics(rows); return; }
   const left = $('cards').scrollLeft; cardsHtml = html; autoScroll = true; $('cards').innerHTML = html; $('cards').scrollLeft = left;
@@ -265,13 +270,13 @@ function render() {
   const list = visiblePlaces();
   cluster.clearLayers();
   list.forEach(p => {
-    const cols = [...new Set(p.vs.map(v => memberColor(v.email)))];
+    const cols = [...new Set(p.vs.map(visitColor))];
     const m = L.marker([p.lat, p.lng], { icon: pinIcon(p, cols), title: p.name, colors: cols });
     m.on('click', () => showCard(p.key));
     cluster.addLayer(m);
   });
   const num = p => window.ISO_NUM[(p.cc || '').toLowerCase()] || globe.countryAt(p.lng, p.lat);
-  globe.setPins(list.map(p => ({ key: p.key, lat: p.lat, lng: p.lng, colors: [...new Set(p.vs.map(v => memberColor(v.email)))] })), new Set(list.map(num)));
+  globe.setPins(list.map(p => ({ key: p.key, lat: p.lat, lng: p.lng, colors: [...new Set(p.vs.map(visitColor))] })), new Set(list.map(num)));
   renderCards(list);
   const countries = new Set(list.map(p => (p.cc || p.country || '').toLowerCase()).filter(Boolean));
   const cities = new Set(list.map(p => (p.city || '').toLowerCase()).filter(Boolean));
@@ -308,13 +313,14 @@ function renderPeople() {
   if (sig !== peopleSig) { // built once, so the switch can slide
     peopleSig = sig;
     box.innerHTML = ems.length < 2 ? '' :
-      '<button class="seg all" data-e="">Razem</button>' + ems.map(e => `<button class="seg" data-e="${esc(e)}"><i></i>${esc(memberName(e))}</button>`).join('');
+      '<button class="seg all" data-e="">Wszystkie</button>' + ems.map(e => `<button class="seg" data-e="${esc(e)}"><i></i>${esc(memberName(e))}</button>`).join('') +
+      `<button class="seg" data-e="${TOG}"><i></i>Razem</button>`;
   }
   const only = shown?.size === 1 ? [...shown][0] : '';
   [...box.children].forEach(b => {
     const e = b.dataset.e, on = e === only;
     b.setAttribute('aria-pressed', on);
-    if (e) b.firstChild.style.background = memberColor(e);
+    if (e) b.firstChild.style.background = e === TOG ? TOGETHER : memberColor(e);
     if (on) { box.style.setProperty('--x', b.offsetLeft + 'px'); box.style.setProperty('--w', b.offsetWidth + 'px'); }
   });
 }
@@ -359,7 +365,7 @@ async function showCard(key, quiet) {
       const n = nights(v);
       const dates = v.from ? `${fmtDate(v.from)}${v.to ? ' – ' + fmtDate(v.to) : ''}${n ? ` · ${n} ${plural(n, 'noc', 'noce', 'nocy')}` : ''}` : 'bez dat';
       return `<section class="stay">
-        <h3><i style="background:${memberColor(v.email)}"></i>${esc(memberName(v.email))}</h3>
+        <h3><i style="background:${visitColor(v)}"></i>${esc(stayNames(v))}${v.together ? ' <small>razem</small>' : ''}</h3>
         <p class="dates">${esc(dates)}</p>
         ${v.rating ? `<p class="rating" aria-label="Ocena ${v.rating} na 5">${'★'.repeat(v.rating)}<span>${'★'.repeat(5 - v.rating)}</span></p>` : ''}
         ${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}
@@ -416,7 +422,7 @@ function renderList() {
     <li><button data-k="${esc(p.key)}">
       <span class="fl">${flag(p.cc)}</span>
       <span class="tx"><b>${esc(p.name)}</b><small>${esc([p.city, p.country].filter(Boolean).join(', '))}${last(p) ? ' · ' + esc(fmtDate(last(p))) : ''}</small></span>
-      <span class="dots">${[...new Set(p.vs.map(v => v.email))].map(e => `<i style="background:${memberColor(e)}" title="${esc(memberName(e))}"></i>`).join('')}</span>
+      <span class="dots">${[...new Map(p.vs.map(v => [visitColor(v), stayNames(v)])).entries()].map(([c, n]) => `<i style="background:${c}" title="${esc(n)}"></i>`).join('')}</span>
     </button></li>`).join('') : '<li class="none">Brak hoteli.</li>';
 }
 $('listBtn').onclick = () => { openSheet('list'); renderList(); };
@@ -488,6 +494,7 @@ function startForm(key, at) {
   $('q').value = ''; $('results').innerHTML = '';
   $('placeInfo').textContent = 'Wyszukaj hotel powyżej, aby postawić pinezkę.'; $('placeInfo').classList.remove('ok');
   setRating(mine?.rating || 0);
+  setWith(!!mine?.together);
   formPhotos = (mine?.photos || []).map(id => ({ id })); removedPhotos = [];
   renderFormPhotos();
   globe.halt();
@@ -640,7 +647,7 @@ $('hotelForm').addEventListener('submit', async e => {
     const vid = visitsOf(key).find(v => v.email === me.email)?.id || myVisitId(key);
     await wait(Cloud.set('visits', vid, {
       place: key, email: me.email, from: $('f_from').value, to: $('f_to').value,
-      rating, note: $('f_note').value.trim(), photos: photoIds, updated: Date.now()
+      rating, note: $('f_note').value.trim(), photos: photoIds, together: fTogether, updated: Date.now()
     }, false));
     if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
     if (offline) toast('Brak internetu: hotel jest zapisany na tym telefonie. Rodzina zobaczy go, gdy otworzysz aplikację z internetem.', 7000);
@@ -653,6 +660,17 @@ $('hotelForm').addEventListener('submit', async e => {
   } catch (err) { toast(errText(err)); }
   finally { btn.disabled = false; btn.textContent = 'Zapisz'; }
 });
+// Was this stay together with the rest of the family, or alone? Shown only when the family has two or more people.
+let fTogether = false;
+function setWith(t) {
+  const box = $('f_with'), rest = me ? others(me.email) : [];
+  fTogether = t && rest.length > 0;
+  box.hidden = !rest.length;
+  box.querySelector('[data-t="1"] span').textContent = 'Byliśmy razem';
+  box.querySelector('[data-t="1"] i').style.background = TOGETHER;
+  for (const b of box.children) b.setAttribute('aria-checked', String((b.dataset.t === '1') === fTogether));
+}
+$('f_with').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b) setWith(b.dataset.t === '1'); });
 function cancelForm() {
   if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
   closeSheets();
