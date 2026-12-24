@@ -39,8 +39,8 @@ async function fromOsm(det) {
 // microlink.io daje kilka zapytań dziennie za darmo; po wyczerpaniu wracamy do tego innego dnia.
 let quotaUntil = 0;
 async function fromSite(site, p) {
-  const guess = /duckduckgo/.test(site);
-  if (!https(site.replace(/^http:/, 'https:')) || /(^|\.)(google|tripadvisor|booking|facebook|instagram)\./i.test(new URL(site).hostname)) return null;
+  const guess = /duckduckgo|google\.[a-z.]+\/search/.test(site);
+  if (!https(site.replace(/^http:/, 'https:')) || /(^|\.)(tripadvisor|booking|facebook|instagram)\./i.test(new URL(site).hostname)) return null;
   if (Date.now() < quotaUntil) throw new Busy('limit');
   let j; try { j = await json('https://api.microlink.io/?url=' + encodeURIComponent(site)); } catch (e) { if (e.message === '429') quotaUntil = Date.now() + 36e5; throw e; }
   const i = j?.data?.image, u = https(i?.url || '');
@@ -70,7 +70,7 @@ async function fromCity(p) {
 }
 async function find(p) {
   const det = p.osm ? await Search.osmDetails(p.osm) : null, t = det?.extratags || {};
-  let site = p.site || ''; if (!site || /duckduckgo/.test(site)) site = t.website || t['contact:website'] || t.url || Search.siteSearch(p.name, p.city);
+  let site = p.site || ''; if (!site || /duckduckgo|google\.[a-z.]+\/search/.test(site)) site = t.website || t['contact:website'] || t.url || Search.siteSearch(p.name, p.city);
   if (site && !/^https?:/i.test(site)) site = 'https://' + site;
   let busy = null;
   for (const step of [() => fromOsm(det), () => fromSite(site, p), () => fromCommons(p), () => fromCity(p)]) {

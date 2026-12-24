@@ -34,8 +34,8 @@ async function wikidataLinks(qid) {
     return { site: typeof val('P856') === 'string' ? val('P856') : '', ta: typeof ta === 'string' ? `https://www.tripadvisor.com/${ta}` : '' };
   } catch { return {}; }
 }
-// DuckDuckGo "!ducky" opens the first search result directly, i.e. the hotel's own page.
-const ducky = q => `https://duckduckgo.com/?q=${encodeURIComponent('!ducky ' + q)}`;
+// Google "Szczęśliwy traf" (btnI): first result; used only internally to guess a photo, never shown as a link.
+const ducky = q => `https://www.google.com/search?btnI=1&q=${encodeURIComponent(q)}`;
 const taSearch = (name, city) => ducky(['site:tripadvisor.com', name, city].filter(Boolean).join(' '));
 const siteSearch = (name, city) => ducky([name, city, 'hotel -site:booking.com -site:tripadvisor.com -site:hotels.com -site:expedia.com'].filter(Boolean).join(' '));
 const cityStrict = a => a.city || a.town || a.village || a.hamlet || '';

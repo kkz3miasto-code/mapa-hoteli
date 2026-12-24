@@ -182,6 +182,35 @@ async function findPhotos() {
     }
   } finally { photoRun = false; }
 }
+// Missing hotel website / TripAdvisor page: looked up once per hotel and saved for the whole family.
+const linkBusy = new Set(), linkTried = new Set();
+let linkRun = false;
+const needsLinks = p => (!p.site || HotelLinks.isSearch(p.site) || !p.ta || HotelLinks.isSearch(p.ta)) && !(Date.now() - (p.linksAt || 0) < 7 * 864e5);
+async function findLinks(first) {
+  if (first && places[first] && !linkTried.has(first)) { linkTried.delete(first); linkQueue.unshift(first); }
+  if (linkRun || !me) return; linkRun = true;
+  try {
+    for (;;) {
+      let key = linkQueue.shift();
+      if (!key) { const open = visiblePlaces().filter(p => !linkTried.has(p.key) && needsLinks(p)); key = open[0]?.key; }
+      if (!key || !me) break;
+      if (linkTried.has(key) || !places[key]) continue;
+      linkTried.add(key); linkBusy.add(key); refreshCard(key);
+      try {
+        const p = places[key], r = await HotelLinks.find({ key, ...p });
+        const d = {};
+        if (r.site && r.site !== p.site) d.site = r.site; else if (HotelLinks.isSearch(p.site)) d.site = '';
+        if (r.ta && r.ta !== p.ta) d.ta = r.ta; else if (HotelLinks.isSearch(p.ta)) d.ta = '';
+        if (!r.partial) d.linksAt = Date.now();
+        if (places[key] && Object.keys(d).length) { Object.assign(places[key], d); Cloud.set('places', key, d).catch(() => {}); }
+      } catch { /* offline or daily limit: next time */ }
+      linkBusy.delete(key); refreshCard(key);
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  } finally { linkRun = false; }
+}
+const linkQueue = [];
+function refreshCard(key) { if (!$('card').hidden && $('card').dataset.key === key) showCard(key, true); }
 const cardFor = key => [...$('cards').children].find(c => c.dataset.k === key);
 function scrollToCard(key) {
   const box = $('cards'), c = cardFor(key); if (!c) return;
@@ -244,7 +273,7 @@ function render() {
   countTo(list.length);
   $('empty').hidden = list.length > 0 || !me;
   renderPeople();
-  if (dataReady) findPhotos();
+  if (dataReady) { findPhotos(); findLinks(); }
   if (!$('list').hidden) renderList();
   if (!$('family').hidden) renderFamily();
   if (!$('card').hidden && $('card').dataset.key) showCard($('card').dataset.key, true);
@@ -301,7 +330,8 @@ async function showCard(key, quiet) {
   const p = places[key]; if (!p) { closeSheets(); return; }
   const vs = visitsOf(key).sort((a, b) => (b.from || '').localeCompare(a.from || ''));
   const mine = vs.find(v => v.email === me.email);
-  const site = safeUrl(p.site), ta = safeUrl(p.ta);
+  const site = HotelLinks.isSearch(p.site) ? '' : safeUrl(p.site), ta = HotelLinks.isSearch(p.ta) ? '' : safeUrl(p.ta);
+  if (!site || !ta) findLinks(key);
   const c = $('card');
   c.dataset.key = key;
   c.innerHTML = `
@@ -309,8 +339,9 @@ async function showCard(key, quiet) {
     ${vs.some(v => (v.photos || []).length) ? '' : `<div class="hero">${Scenes(p)}</div>${p.img ? `<p class="credit">${esc({ site: 'Zdjęcie ze strony hotelu', commons: 'Zdjęcie: Wikimedia Commons', city: 'Zdjęcie miasta, nie hotelu' }[p.imgKind] || 'Zdjęcie z internetu')}${safeUrl(p.imgSrc) ? ` <a href="${esc(safeUrl(p.imgSrc))}" target="_blank" rel="noopener">źródło</a>` : ''}</p>` : ''}`}
     <p class="where">${flag(p.cc)} ${esc([p.city, p.country].filter(Boolean).join(', '))}</p>
     <div class="links">
-      <a class="btn" href="${esc(site || S.siteSearch(p.name, p.city))}" target="_blank" rel="noopener">Strona hotelu</a>
-      <a class="btn" href="${esc(ta || S.taSearch(p.name, p.city))}" target="_blank" rel="noopener">TripAdvisor / opinie</a>
+      ${site ? `<a class="btn" href="${esc(site)}" target="_blank" rel="noopener">Strona hotelu</a>` : ''}
+      ${ta ? `<a class="btn" href="${esc(ta)}" target="_blank" rel="noopener">TripAdvisor / opinie</a>` : ''}
+      ${!site || !ta ? `<span class="linkNote">${linkBusy.has(key) ? 'Szukam adresu strony hotelu…' : `Brak ${!site && !ta ? 'adresu strony i TripAdvisora' : !site ? 'adresu strony hotelu' : 'strony na TripAdvisorze'}. Możesz go wkleić w „Edytuj”.`}</span>` : ''}
       ${typeof p.lat === 'number' ? '<button id="streetBtn">Mapa ulic</button>' : ''}
     </div>
     <div class="stays">${vs.map(v => {
@@ -527,9 +558,17 @@ async function search() {
     if (!d.osm && !city) reverseGeocode(d.lat, d.lon);
     $('f_city').value = city;
     const site = t.website || t['contact:website'] || t.url || wd.site || '';
-    if (!$('f_site').value) $('f_site').value = site ? (/^https?:/i.test(site) ? site : 'https://' + site) : S.siteSearch(name, city);
-    if (!$('f_ta').value) $('f_ta').value = wd.ta || S.taSearch(name, city);
+    if (!$('f_site').value && site) $('f_site').value = /^https?:/i.test(site) ? site : 'https://' + site;
+    if (!$('f_ta').value && wd.ta) $('f_ta').value = wd.ta;
     $('results').innerHTML = '';
+    if (!$('f_site').value || !$('f_ta').value) {
+      const want = fPlace, hint = $('linkHint'); if (hint) hint.hidden = false;
+      HotelLinks.find({ name, city, country: $('f_country').value, lat: d.lat, lng: d.lon, osm: d.osm || '' }).then(r => {
+        if (fPlace !== want) return;
+        if (!$('f_site').value && r.site) $('f_site').value = r.site;
+        if (!$('f_ta').value && r.ta) $('f_ta').value = r.ta;
+      }).catch(() => {}).finally(() => { if (hint) hint.hidden = true; });
+    }
     const dup = placeKeyFor({ ...fPlace, name });
     if (places[dup]) toast(`Ten hotel jest już na mapie (${visitsOf(dup).map(v => memberName(v.email)).join(', ')}). Zapiszę go jako jedną pinezkę.`, 4500);
   };
@@ -558,6 +597,7 @@ $('hotelForm').addEventListener('submit', async e => {
       cc: fPlace.cc || '', lat: fPlace.lat, lng: fPlace.lng, osm: fPlace.osm || '',
       site: $('f_site').value.trim(), ta: $('f_ta').value.trim(), updated: Date.now()
     };
+    for (const k of ['site', 'ta']) if (HotelLinks.isSearch(place[k])) place[k] = ''; // tylko bezpośrednie adresy
     const key = fPlaceKey || placeKeyFor(place);
     const existing = places[key];
     if (existing && !fPlaceKey) { // joining a hotel someone already added: keep their details, fill gaps
