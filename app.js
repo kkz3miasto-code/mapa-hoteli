@@ -24,6 +24,9 @@ const distM = (a, b) => {
 };
 // Stays we had together have their own colour (magenta, clearly apart from Ola's pink).
 const TOGETHER = '#c026d3', TOG = '__razem';
+// Hotels we want to visit: gold pin with a star; kept out of stats, country colours and the flight.
+const DREAM = '#f5b301';
+let dreamMode = false;
 const PALETTE = ['#81c0bb', '#ec4899', '#f59e0b', '#6366f1', '#22c55e', '#ef4444', '#0ea5e9', '#a855f7', '#84cc16', '#f97316'];
 const S = Search;
 
@@ -74,7 +77,7 @@ const myVisitId = key => `${key}__${me.uid}`;
 const memberName = e => members[e]?.name || (e || '').split('@')[0];
 const memberColor = e => safeColor(members[e]?.color);
 const isShown = v => !shown || (shown.has(TOG) ? !!v.together : shown.has(v.email) || !!v.together);
-const visitColor = v => v.together ? TOGETHER : memberColor(v.email);
+const visitColor = v => v.dream ? DREAM : v.together ? TOGETHER : memberColor(v.email);
 const others = e => Object.keys(members).filter(x => x !== e).sort((a, b) => memberName(a).localeCompare(memberName(b), 'pl'));
 const stayNames = v => v.together ? [v.email, ...others(v.email)].map(memberName).join(' i ') : memberName(v.email);
 
@@ -112,8 +115,8 @@ function ring(cols) {
   const step = 100 / cols.length;
   return `conic-gradient(${cols.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(',')})`;
 }
-function pinIcon(p, cols) {
-  return L.divIcon({ className: 'pin', html: `<span style="background:${ring(cols)}"><i>${flag(p.cc)}</i></span>`, iconSize: [36, 44], iconAnchor: [18, 42] });
+function pinIcon(p, cols, dream) {
+  return L.divIcon({ className: dream ? 'pin dream' : 'pin', html: `<span style="background:${ring(cols)}"><i>${dream ? '★' : flag(p.cc)}</i></span>`, iconSize: [36, 44], iconAnchor: [18, 42] });
 }
 
 // ---------- globe and street map: one at a time ----------
@@ -246,6 +249,7 @@ $('cards').addEventListener('click', e => { const c = e.target.closest('button[d
 // Every stay in order; the plane flies from one to the next.
 $('playBtn').onclick = () => {
   if (globe.playing) { globe.halt(); return; }
+  if (dreamMode) { toast('Samolot leci tylko po hotelach, w których byliście.'); return; }
   // Stays without dates come last, in the same order as the cards.
   const stops = visiblePlaces().sort((a, b) => a.name.localeCompare(b.name, 'pl')).flatMap(p => { const d = p.vs.filter(v => v.from); return (d.length ? d : [{ from: '' }]).map(v => ({ key: p.key, lat: p.lat, lng: p.lng, from: v.from })); })
     .sort((a, b) => (a.from || '9999').localeCompare(b.from || '9999')).filter((s, i, l) => !i || l[i - 1].key !== s.key);
@@ -263,7 +267,8 @@ map.on('contextmenu', e => { // long press on phones, right click on desktop
 
 // ---------- render ----------
 function visiblePlaces() {
-  return Object.entries(places).map(([key, p]) => ({ key, ...p, vs: visitsOf(key).filter(isShown) }))
+  const ok = v => !!v.dream === dreamMode && (dreamMode ? !shown || shown.has(TOG) || shown.has(v.email) : isShown(v));
+  return Object.entries(places).map(([key, p]) => ({ key, ...p, vs: visitsOf(key).filter(ok) }))
     .filter(p => p.vs.length && typeof p.lat === 'number');
 }
 function render() {
@@ -271,23 +276,25 @@ function render() {
   cluster.clearLayers();
   list.forEach(p => {
     const cols = [...new Set(p.vs.map(visitColor))];
-    const m = L.marker([p.lat, p.lng], { icon: pinIcon(p, cols), title: p.name, colors: cols });
+    const m = L.marker([p.lat, p.lng], { icon: pinIcon(p, cols, dreamMode), title: p.name, colors: cols });
     m.on('click', () => showCard(p.key));
     cluster.addLayer(m);
   });
   const num = p => window.ISO_NUM[(p.cc || '').toLowerCase()] || globe.countryAt(p.lng, p.lat);
-  globe.setPins(list.map(p => ({ key: p.key, lat: p.lat, lng: p.lng, colors: [...new Set(p.vs.map(visitColor))] })), new Set(list.map(num)));
+  globe.setPins(list.map(p => ({ key: p.key, lat: p.lat, lng: p.lng, colors: [...new Set(p.vs.map(visitColor))], dream: dreamMode })), dreamMode ? new Set() : new Set(list.map(num)));
   renderCards(list);
   const countries = new Set(list.map(p => (p.cc || p.country || '').toLowerCase()).filter(Boolean));
   const cities = new Set(list.map(p => (p.city || '').toLowerCase()).filter(Boolean));
   const n = list.reduce((a, p) => a + p.vs.reduce((b, v) => b + nights(v), 0), 0);
   const stat = (v, l) => `<span><b>${v}</b> ${l}</span>`;
-  $('stats').innerHTML = `<span class="big"><b>${countShown}</b> ${plural(list.length, 'hotel', 'hotele', 'hoteli')}</span><span class="more">` +
+  $('dreamBtn').setAttribute('aria-pressed', dreamMode);
+  if (dreamMode) $('stats').innerHTML = `<span class="big"><b>${countShown}</b> ${plural(list.length, 'hotel', 'hotele', 'hoteli')} marzeń</span>`;
+  else $('stats').innerHTML = `<span class="big"><b>${countShown}</b> ${plural(list.length, 'hotel', 'hotele', 'hoteli')}</span><span class="more">` +
     stat(countries.size, plural(countries.size, 'kraj', 'kraje', 'krajów')) +
     stat(cities.size, plural(cities.size, 'miasto', 'miasta', 'miast')) +
     (n ? stat(n, plural(n, 'noc', 'noce', 'nocy')) : '') + '</span>';
   countTo(list.length);
-  $('empty').hidden = list.length > 0 || !me;
+  $('empty').hidden = list.length > 0 || !me || dreamMode;
   renderPeople();
   if (dataReady) { findPhotos(); findLinks(); }
   if (!$('list').hidden) renderList();
@@ -363,18 +370,19 @@ async function showCard(key, quiet) {
     </div>
     <div class="stays">${vs.map(v => {
       const n = nights(v);
-      const dates = v.from ? `${fmtDate(v.from)}${v.to ? ' – ' + fmtDate(v.to) : ''}${n ? ` · ${n} ${plural(n, 'noc', 'noce', 'nocy')}` : ''}` : 'bez dat';
+      const dates = v.dream ? '' : v.from ? `${fmtDate(v.from)}${v.to ? ' – ' + fmtDate(v.to) : ''}${n ? ` · ${n} ${plural(n, 'noc', 'noce', 'nocy')}` : ''}` : 'bez dat';
       return `<section class="stay">
         <h3><i style="background:${visitColor(v)}"></i>${esc(stayNames(v))}${v.together ? ' <small>razem</small>' : ''}</h3>
-        <p class="dates">${esc(dates)}</p>
+        ${v.dream ? '<p class="dates dream">★ Chce tu pojechać</p>' : `<p class="dates">${esc(dates)}</p>`}
         ${v.rating ? `<p class="rating" aria-label="Ocena ${v.rating} na 5">${'★'.repeat(v.rating)}<span>${'★'.repeat(5 - v.rating)}</span></p>` : ''}
         ${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}
         ${(v.photos || []).length ? `<div class="gallery" data-v="${esc(v.id)}"></div>` : ''}
       </section>`;
     }).join('')}</div>
     <div class="actions">
-      ${mine ? '<button id="delBtn" class="danger ghost">Usuń mój pobyt</button><button id="editBtn" class="primary">Edytuj</button>'
-             : '<button id="editBtn">Edytuj hotel</button><button id="joinBtn" class="primary">Też tu byłem/am</button>'}
+      ${mine?.dream ? '<button id="delBtn" class="danger ghost">Usuń</button><button id="editBtn">Edytuj</button><button id="beenBtn" class="primary">Byliśmy tu</button>'
+      : mine ? '<button id="delBtn" class="danger ghost">Usuń mój pobyt</button><button id="editBtn" class="primary">Edytuj</button>'
+      : `<button id="editBtn">Edytuj hotel</button><button id="joinBtn" class="primary">${dreamMode ? 'Też chcę tu pojechać' : 'Też tu byłem/am'}</button>`}
     </div>`;
   if (p.img && c.querySelector('.hero')) webImg(c.querySelector('.hero'), p);
   if (!quiet) {
@@ -383,9 +391,10 @@ async function showCard(key, quiet) {
     else { globe.select(key); scrollToCard(key); }
   }
   $('editBtn').onclick = () => startForm(key);
-  if ($('joinBtn')) $('joinBtn').onclick = () => startForm(key);
+  if ($('joinBtn')) $('joinBtn').onclick = () => startForm(key, null, { dream: dreamMode });
+  if ($('beenBtn')) $('beenBtn').onclick = () => startForm(key, null, { dream: false });
   if ($('delBtn')) $('delBtn').onclick = async () => {
-    if (!await confirmBox(`Usunąć Twój pobyt w „${p.name}”?`)) return;
+    if (!await confirmBox(mine.dream ? `Usunąć „${p.name}” z Twoich hoteli marzeń?` : `Usunąć Twój pobyt w „${p.name}”?`)) return;
     try {
       for (const ph of mine.photos || []) await Cloud.del('photos', ph).catch(() => {});
       await Cloud.del('visits', mine.id);
@@ -479,7 +488,7 @@ function setPlace(p) {
   draftMarker = L.marker([p.lat, p.lng], { icon: pinIcon(fPlace, [memberColor(me.email)]), opacity: .7 }).addTo(map);
 }
 
-function startForm(key, at) {
+function startForm(key, at, opt = {}) {
   fPlaceKey = key && places[key] ? key : null;
   const p = fPlaceKey ? places[fPlaceKey] : {};
   fPlace = { lat: p.lat, lng: p.lng, cc: p.cc || '', osm: p.osm || '' };
@@ -496,6 +505,7 @@ function startForm(key, at) {
   setWith(!!mine?.together);
   // Editing a saved hotel: the "together" choice comes first, so it is seen without scrolling.
   const wb = $('f_withBox'); if (fPlaceKey) $('placeInfo').after(wb); else $('myStayTitle').after(wb);
+  setDream(opt.dream ?? (mine ? !!mine.dream : dreamMode));
   formPhotos = (mine?.photos || []).map(id => ({ id })); removedPhotos = [];
   renderFormPhotos();
   globe.halt();
@@ -647,10 +657,12 @@ $('hotelForm').addEventListener('submit', async e => {
     for (const id of removedPhotos) await Cloud.del('photos', id).catch(() => {});
     const vid = visitsOf(key).find(v => v.email === me.email)?.id || myVisitId(key);
     await wait(Cloud.set('visits', vid, {
-      place: key, email: me.email, from: $('f_from').value, to: $('f_to').value,
-      rating, note: $('f_note').value.trim(), photos: photoIds, together: fTogether, updated: Date.now()
+      place: key, email: me.email, from: fDream ? '' : $('f_from').value, to: fDream ? '' : $('f_to').value,
+      rating: fDream ? 0 : rating, note: $('f_note').value.trim(), photos: photoIds, together: !fDream && fTogether, dream: fDream, updated: Date.now()
     }, false));
     if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
+    const toDream = fDream && !dreamMode; if (dreamMode !== fDream) { dreamMode = fDream; cardsHtml = ''; render(); }
+    if (toDream) setTimeout(() => toast('Hotele marzeń są pod gwiazdką u góry ekranu.', 5000), 2500);
     if (offline) toast('Brak internetu: hotel jest zapisany na tym telefonie. Rodzina zobaczy go, gdy otworzysz aplikację z internetem.', 7000);
     else if (existing) { toast('Zapisano'); setTimeout(() => showCard(key), 300); }
     else {
@@ -660,6 +672,21 @@ $('hotelForm').addEventListener('submit', async e => {
     }
   } catch (err) { toast(errText(err)); }
   finally { btn.disabled = false; btn.textContent = 'Zapisz'; }
+});
+// "I was here" or "I want to go": a dream has no dates, rating or "together".
+let fDream = false;
+function setDream(t) {
+  fDream = !!t;
+  for (const b of $('f_kind').children) b.setAttribute('aria-checked', String((b.dataset.d === '1') === fDream));
+  $('datesRow').hidden = $('ratingRow').hidden = fDream;
+  $('f_withBox').hidden = fDream || !(me && others(me.email).length);
+  $('myStayTitle').textContent = fDream ? 'Moje marzenie' : 'Mój pobyt';
+  const ft = $('formTitle'); if (!fPlaceKey) ft.textContent = fDream ? 'Hotel marzeń' : 'Dodaj hotel'; else if (/^(Mój pobyt|Moje marzenie)$/.test(ft.textContent)) ft.textContent = fDream ? 'Moje marzenie' : 'Mój pobyt';
+}
+$('f_kind').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (b) setDream(b.dataset.d === '1'); });
+$('dreamBtn').addEventListener('click', () => {
+  dreamMode = !dreamMode; closeSheets(); globe.halt(); cardsHtml = ''; render();
+  if (dreamMode && !visiblePlaces().length) toast('Nie macie jeszcze hoteli marzeń. Dodaj hotel i wybierz „Chcę pojechać”.', 5000);
 });
 // Was this stay together with the rest of the family, or alone? Shown only when the family has two or more people.
 let fTogether = false;

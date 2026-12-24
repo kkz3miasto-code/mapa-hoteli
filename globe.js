@@ -22,12 +22,15 @@ function createGlobe(cv, on) {
   const visible = p => d3.geoDistance(p, [-rot[0], -rot[1]]) < 1.5;
   const lift = (p, k) => { const [x, y] = proj(p), [cx, cy] = proj.translate(); return [cx + (x - cx) * k, cy + (y - cy) * k]; };
 
-  function drawPin(x, px, py, s, cols) {
+  function drawPin(x, px, py, s, cols, dream) {
     x.save(); x.translate(px, py);
     x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(-s * .3, -s * .8, -s, -s, -s, -s * 1.8); x.arc(0, -s * 1.8, s, Math.PI, 0); x.bezierCurveTo(s, -s, s * .3, -s * .8, 0, 0); x.closePath();
     x.lineWidth = Math.max(3, s * .4); x.strokeStyle = '#fff'; x.lineJoin = 'round'; x.stroke();
     x.save(); x.clip(); cols.forEach((c, i) => { x.fillStyle = c; x.fillRect(-s + i * 2 * s / cols.length, -s * 3, 2 * s, s * 3.2); }); x.restore();
-    x.fillStyle = '#fff'; x.beginPath(); x.arc(0, -s * 1.8, s * .36, 0, 7); x.fill(); x.restore();
+    x.fillStyle = '#fff'; x.beginPath();
+    if (dream) { const r = s * .62; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? r * .45 : r; x.lineTo(Math.cos(a) * k, -s * 1.8 + Math.sin(a) * k); } x.closePath(); } // hotel marzeń: gwiazdka
+    else x.arc(0, -s * 1.8, s * .36, 0, 7);
+    x.fill(); x.restore();
   }
   function drawArc(x, a, b, to, col, wd) {
     const f = d3.geoInterpolate(a, b), hh = Math.min(.35, d3.geoDistance(a, b) * .28), at = t => lift(f(t), 1 + hh * Math.sin(Math.PI * t));
@@ -66,7 +69,7 @@ function createGlobe(cv, on) {
       const p = [q.lng, q.lat]; q.xy = null; if (!visible(p)) continue;
       const [a, b] = proj(p); if (a < -40 || a > w + 40 || b < -40 || b > h + 60) continue;
       q.xy = [a, b]; const up = drop?.key === q.key ? (1 - drop.t) * 260 : 0;
-      drawPin(x, a, b - up, q.key === sel ? s * 1.65 : s, q.colors);
+      drawPin(x, a, b - up, q.key === sel ? s * 1.65 : s, q.colors, q.dream);
     }
     if (trip) {
       const e = drawArc(x, trip.a, trip.b, trip.t, '#fff', 3.5);

@@ -21,6 +21,7 @@
   </div>
   <div class="row2">
     <div id="stats"></div>
+    <button id="dreamBtn" class="icon" aria-pressed="false" aria-label="Hotele marzeń" title="Hotele marzeń"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/></svg></button>
     <button id="menuBtn" class="icon" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M10 16h10"/></svg></button>
   </div>
 </header>
@@ -101,6 +102,10 @@
 <div id="form" class="sheet tall" hidden role="dialog" aria-label="Hotel">
   <div class="sheetHead"><h2 id="formTitle">Dodaj hotel</h2><button class="icon close" aria-label="Zamknij">✕</button></div>
   <form id="hotelForm" autocomplete="off">
+    <div id="f_kind" class="choice" role="radiogroup" aria-label="Rodzaj">
+      <button type="button" role="radio" data-d="0">Byłem/am tu</button>
+      <button type="button" role="radio" data-d="1"><b class="star">★</b>Chcę pojechać</button>
+    </div>
     <div id="searchBox">
       <label class="search">Znajdź hotel
         <div class="searchRow"><input id="q" type="search" placeholder="np. Hotel Bristol Warszawa"><button type="button" id="qBtn">Szukaj</button></div>
@@ -125,11 +130,11 @@
         <button type="button" role="radio" data-t="1"><i></i><span>Byliśmy razem</span></button>
       </div>
     </div>
-    <div class="two">
+    <div class="two" id="datesRow">
       <label>Przyjazd<input id="f_from" type="date"></label>
       <label>Wyjazd<input id="f_to" type="date"></label>
     </div>
-    <label>Ocena
+    <label id="ratingRow">Ocena
       <div id="f_rating" class="stars" role="radiogroup"></div>
     </label>
     <label>Notatka<textarea id="f_note" rows="3" placeholder="Z kim, co było super, co nie…"></textarea></label>
