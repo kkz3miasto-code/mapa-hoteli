@@ -24,7 +24,7 @@ const distM = (a, b) => {
 };
 // Stays we had together have their own colour (magenta, clearly apart from Ola's pink).
 const TOGETHER = '#c026d3', TOG = '__razem';
-const PALETTE = ['#14b8a6', '#ec4899', '#f59e0b', '#6366f1', '#22c55e', '#ef4444', '#0ea5e9', '#a855f7', '#84cc16', '#f97316'];
+const PALETTE = ['#81c0bb', '#ec4899', '#f59e0b', '#6366f1', '#22c55e', '#ef4444', '#0ea5e9', '#a855f7', '#84cc16', '#f97316'];
 const S = Search;
 
 function toast(msg, ms = 2800) {
@@ -817,6 +817,8 @@ $('loginBtn').onclick = async () => {
 // so it runs from his phone; a name changed later in "Rodzina" is never overwritten again.
 function renameOla() {
   for (const [e, m] of Object.entries(members)) if (m.name === 'Aleksandra' && !m.renamed) Cloud.set('members', e, { name: 'Ola', renamed: true }).catch(() => {});
+  // Krzysiek's pins in RAL 6027 (light green), once; a colour picked later in "Rodzina" stays.
+  for (const [e, m] of Object.entries(members)) if (m.name === 'Krzysiek' && (m.color || '').toLowerCase() === '#14b8a6' && !m.recolored) Cloud.set('members', e, { color: '#81c0bb', recolored: true }).catch(() => {});
 }
 async function start(user) {
   me = user; members = {}; places = {}; visits = {}; shown = null; fitted = false; dataReady = false; tried.clear(); found.clear();
