@@ -200,3 +200,4 @@ header button{border:0;min-height:0}
 /* Wysokość okien liczona od widocznej części ekranu (pasek adresu, klawiatura na Androidzie), żeby góra z przyciskiem zamknięcia zawsze była osiągalna. */
 .sheet{max-height:70vh;max-height:calc(var(--vvh,100dvh) * .7);overscroll-behavior:contain}
 .sheet.tall{max-height:92vh;max-height:calc(var(--vvh,100dvh) * .92)}
+.member input.mname{display:block;width:100%;font:inherit;font-weight:700;border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin-bottom:2px;background:var(--panel);color:var(--ink)}

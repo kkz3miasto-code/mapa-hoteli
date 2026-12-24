@@ -655,10 +655,11 @@ $('form').querySelector('.close').addEventListener('click', cancelForm);
 // ---------- family ----------
 let newColor = PALETTE[2];
 function renderFamily() {
+  if ($('memberList').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // don't replace a name being typed
   $('memberList').innerHTML = Object.entries(members).map(([e, m]) => `
     <li class="member">
       <i style="background:${memberColor(e)}"></i>
-      <span class="tx"><b>${esc(m.name || e)}</b><small>${esc(e)}</small></span>
+      <span class="tx"><input class="mname" data-e="${esc(e)}" value="${esc(m.name || '')}" aria-label="Imię" maxlength="30"><small>${esc(e)}</small></span>
       <span class="swatches mini" data-e="${esc(e)}">${PALETTE.map(c => `<button type="button" aria-label="Kolor" class="${c === m.color ? 'on' : ''}" data-c="${c}" style="background:${c}"></button>`).join('')}</span>
       ${e !== me.email ? `<button type="button" class="icon rm" data-e="${esc(e)}" aria-label="Usuń z rodziny">✕</button>` : ''}
     </li>`).join('');
@@ -680,6 +681,13 @@ $('memberList').addEventListener('click', async e => {
     try { await Cloud.del('members', rm.dataset.e); } catch (err) { toast(errText(err) + ' Usuwać może właściciel mapy.'); }
   }
 });
+$('memberList').addEventListener('change', async e => {
+  const inp = e.target.closest('input.mname'); if (!inp) return;
+  const name = inp.value.trim(); if (!name || name === members[inp.dataset.e]?.name) return;
+  try { await Cloud.set('members', inp.dataset.e, { name }); toast(`Zapisano imię: ${name}`); inp.blur(); }
+  catch (err) { inp.value = members[inp.dataset.e]?.name || ''; toast(errText(err) + ' Imiona innych osób zmienia właściciel mapy.'); }
+});
+$('memberList').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input.mname')) e.target.blur(); });
 $('memberForm').addEventListener('submit', async e => {
   e.preventDefault();
   const em = $('m_email').value.trim().toLowerCase(), name = $('m_name').value.trim();

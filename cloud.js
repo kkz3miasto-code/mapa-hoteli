@@ -8,6 +8,9 @@ const Cloud = (() => {
     firebase.initializeApp(config);
     auth = firebase.auth();
     db = firebase.firestore();
+    // Brave (and some ad blockers / networks) silently break Firestore's streaming connection,
+    // so live updates never arrive. Plain long polling works everywhere.
+    try { db.settings({ experimentalForceLongPolling: true }); } catch { /* already started */ }
     try { db.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch { /* not supported */ }
   }
   function onAuth(cb) {
@@ -39,8 +42,17 @@ const Cloud = (() => {
     };
     start();
     const stop = () => { stopped = true; unsub && unsub(); };
+    stop.restart = () => { if (stopped) return; unsub && unsub(); unsub = null; wait = 2000; start(); };
     subs.push(stop); return stop;
   }
+  // Back from the background (phone screen off, other app): listen again from scratch,
+  // because a connection that died silently reports no error.
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (Date.now() - hiddenAt > 20000) subs.forEach(s => s.restart && s.restart());
+  });
+  window.addEventListener('online', () => subs.forEach(s => s.restart && s.restart()));
   const get = async (coll, id) => { const d = await db.collection(coll).doc(id).get(); return d.exists ? d.data() : null; };
   const set = (coll, id, data, merge = true) => db.collection(coll).doc(id).set(data, { merge });
   const del = (coll, id) => db.collection(coll).doc(id).delete();
