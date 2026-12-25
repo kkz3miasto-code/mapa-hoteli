@@ -76,7 +76,8 @@ const visitsOf = key => Object.entries(visits).filter(([, v]) => v.place === key
 const myVisitId = key => `${key}__${me.uid}`;
 const memberName = e => members[e]?.name || (e || '').split('@')[0];
 const memberColor = e => safeColor(members[e]?.color);
-const isShown = v => !shown || (shown.has(TOG) ? !!v.together : shown.has(v.email) || !!v.together);
+// A person's filter shows only that person's own stays; stays together are under "Razem" (owner's wish, 2026-12-25).
+const isShown = v => !shown || (shown.has(TOG) ? !!v.together : shown.has(v.email) && !v.together);
 const visitColor = v => v.dream ? DREAM : v.together ? TOGETHER : memberColor(v.email);
 const others = e => Object.keys(members).filter(x => x !== e).sort((a, b) => memberName(a).localeCompare(memberName(b), 'pl'));
 const stayNames = v => v.together ? [v.email, ...others(v.email)].map(memberName).join(' i ') : memberName(v.email);
